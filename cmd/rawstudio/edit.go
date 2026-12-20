@@ -12,9 +12,9 @@ import (
 	"time"
 
 	rawdecode "github.com/archeopternix/go-rawdecode"
-	"github.com/archeopternix/go-rawstudio/internal/studio"
 	yui "github.com/archeopternix/goyui"
 	"github.com/archeopternix/goyui/media"
+	"github.com/archeopternix/rawstudio/internal/studio"
 )
 
 func (e *editor) updateControls() {

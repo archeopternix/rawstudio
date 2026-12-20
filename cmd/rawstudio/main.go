@@ -9,7 +9,7 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/archeopternix/go-rawstudio/internal/studio"
+	"github.com/archeopternix/rawstudio/internal/studio"
 )
 
 func main() {

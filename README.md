@@ -11,7 +11,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
 .\rawstudio.exe
 ```
 
-In VS Code, run the **GoRAW Studio (built Windows executable)** launch configuration after building. To compile-check the unpatched dependencies, run `$env:CGO_ENABLED = '0'` followed by `go build ./...`. See the [desktop GoDoc](cmd/rawstudio/doc.go) and [processing GoDoc](internal/studio/doc.go) for implementation details.
+In VS Code, select **GoRAW Studio (debug)** and press **F5** to build and start the application. This debug build skips the GoYUI close-veto patch, so closing the window may discard unsaved edits without warning. See the [desktop GoDoc](cmd/rawstudio/doc.go) and [processing GoDoc](internal/studio/doc.go) for implementation details.
 
 ## Edit and export
 

@@ -15,9 +15,10 @@ import (
 
 	filters "github.com/archeopternix/go-photofilters"
 	rawdecode "github.com/archeopternix/go-rawdecode"
-	"github.com/archeopternix/go-rawstudio/internal/studio"
 	yui "github.com/archeopternix/goyui"
 	"github.com/archeopternix/goyui/media"
+	"github.com/archeopternix/rawstudio/internal/studio"
+	"github.com/gogpu/ui/core/scrollview"
 	"github.com/gogpu/ui/event"
 	"github.com/gogpu/ui/widget"
 )
@@ -231,7 +232,7 @@ func desktop(parent context.Context, calibration *studio.Calibration, options st
 		Contains: func(i int) bool { return e.selected[i] },
 		Choose:   e.chooseFile,
 	}))
-	root := yui.Scroll().Padding(12).Gap(8).Children(files, actions, presetBar, yui.BoundLabel(e.calibration), yui.BoundLabel(e.details),
+	root := yui.Column().Padding(12).Gap(8).Children(files, actions, presetBar, yui.BoundLabel(e.calibration), yui.BoundLabel(e.details),
 		content, e.filmstrip, fileList, output, exportButtons, yui.StatusBar(e.status))
 	commands := map[event.Key]func(){
 		event.KeyO: openPhotos, event.KeyS: e.save, event.KeyE: func() { export(false) },
@@ -242,7 +243,7 @@ func desktop(parent context.Context, calibration *studio.Calibration, options st
 	}
 	app.OnCloseRequest(e.closeGuard)
 	if err := app.SetContent(yui.WrapNative(root, func(w widget.Widget) widget.Widget {
-		return &shortcutView{w, commands}
+		return &shortcutView{scrollview.New(w), commands}
 	})); err != nil {
 		return err
 	}

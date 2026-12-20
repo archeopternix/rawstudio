@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/archeopternix/go-rawstudio/internal/studio"
 	yui "github.com/archeopternix/goyui"
 	"github.com/archeopternix/goyui/media"
+	"github.com/archeopternix/rawstudio/internal/studio"
 )
 
 type previewKey struct {

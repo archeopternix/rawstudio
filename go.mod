@@ -1,4 +1,4 @@
-module github.com/archeopternix/go-rawstudio
+module github.com/archeopternix/rawstudio
 
 go 1.27.3
 

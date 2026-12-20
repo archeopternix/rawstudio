@@ -12,6 +12,7 @@ import (
 
 	yui "github.com/archeopternix/goyui"
 	"github.com/archeopternix/goyui/media"
+	"github.com/gogpu/ui/core/scrollview"
 	"github.com/gogpu/ui/event"
 	"github.com/gogpu/ui/geometry"
 	"github.com/gogpu/ui/widget"
@@ -88,36 +89,11 @@ func saveWindow(path string, prefs windowPreferences) error {
 }
 
 type shortcutView struct {
-	widget.Widget
+	*scrollview.Widget
 	commands map[event.Key]func()
 }
 
-func (v shortcutView) Bounds() geometry.Rect {
-	if bounded, ok := v.Widget.(interface{ Bounds() geometry.Rect }); ok {
-		return bounded.Bounds()
-	}
-	return geometry.Rect{}
-}
-
-func (v shortcutView) SetBounds(bounds geometry.Rect) {
-	if bounded, ok := v.Widget.(interface{ SetBounds(geometry.Rect) }); ok {
-		bounded.SetBounds(bounds)
-	}
-}
-
-func (v shortcutView) Mount(ctx widget.Context) {
-	if child, ok := v.Widget.(widget.Lifecycle); ok {
-		child.Mount(ctx)
-	}
-}
-
-func (v shortcutView) Unmount() {
-	if child, ok := v.Widget.(widget.Lifecycle); ok {
-		child.Unmount()
-	}
-}
-
-func (v shortcutView) Event(ctx widget.Context, ev event.Event) bool {
+func (v *shortcutView) Event(ctx widget.Context, ev event.Event) bool {
 	if key, ok := ev.(*event.KeyEvent); ok && key.KeyType == event.KeyPress && key.Modifiers().IsCtrl() {
 		if command := v.commands[key.Key]; command != nil {
 			command()
