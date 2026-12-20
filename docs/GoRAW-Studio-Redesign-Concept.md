@@ -37,7 +37,7 @@
 
 ### 2.1 Toolkit
 - Use Go and GoYUI exclusively. Centralize dark design tokens in `internal/ui/theme`.
-- Compose existing components first. Propose generic extensions in GoYUI and keep RAW-specific behavior in Studio. Follow the phase 0 inventory in the implementation plan.
+- Compose existing GoYUI components first. Implement all additional features, including reusable widgets, in GoRAW Studio without modifying GoYUI.
 
 ### 2.2 Scope of the shell
 - Current batch UI (file list, "Apply to selection", "Project folder", "Use source folders", "Export all", "Retry failed", "Batch log", "Copy/Paste edits") is **removed from the main surface**. Small remainders move to the Export page (§11) or are dropped. §12 maps every existing button to its destination — no button may disappear without a row there.
@@ -414,7 +414,6 @@ Layout: two columns, 640 px form left, preview/summary right, both on `bg.panel`
 | Apply to selection / Project folder / Use source folders | Dropped (no batch) |
 | Export selection / Export all / Retry failed / Batch log | Export page (single image); batch export only if explicitly re-added later |
 | Output folder / Filename suffix | Export page |
-| Legacy RGB charts | Omit from the initial release. See phase 9. |
 | Zoom / Horizontal pan sliders | Canvas zoom/pan gestures + status bar (§4.2) |
 | "No photos" / "No items" empty lists | Empty state of the canvas (§6.2 / §14) |
 
@@ -424,9 +423,9 @@ Layout: two columns, 640 px form left, preview/summary right, both on `bg.panel`
 
 Keep the redesign behind `ui.v2` through phase 6. Phases 0–8 cover the initial release.
 
-### Phase 0 — GoYUI assessment
+### Phase 0 — GoYUI update (complete)
 
-Review the pinned toolkit and sibling checkout. Map components to existing APIs, shared extensions or application code. Record compatibility checks and approval needs in the [plan](GoRAW-Studio-Redesign-Plan.md).
+GoYUI has been updated. Follow the [implementation plan](GoRAW-Studio-Redesign-Plan.md) for all remaining work in GoRAW Studio.
 
 ### Phase 1 — Shell & theme
 - `internal/ui/theme`: dark tokens from §5, GoYUI colors, metrics and focus styling.
@@ -463,17 +462,6 @@ Review the pinned toolkit and sibling checkout. Map components to existing APIs,
 - Keyboard map (§15), tooltips, focus traversal, hover/active/disabled states for every control, i18n extraction, reduced-motion (no animated transitions anyway), window state persistence, crash-safe unsaved-changes guard.
 
 ---
-
-### Phase 9 — Future enhancements
-
-Optional RGB histogram (region B). Phases 0–8 omit the chart, header, placeholder and computation. If implemented, place it above the rail and parameters in the right panel. Start collapsed and display only when selected. Keep history independent and preserve canvas dimensions.
-
-- 140 px tall, `bg.raised`, radius 6 px, 12 px padding.
-- Combined RGB histogram as three additive areas (R/G/B at 55 % alpha) plus a 1 px luminance outline; log scale toggle via right-click menu.
-- Left/right clip triangles (6 px) light up `state.negative` when clipped pixels > 0.1 %.
-- Bottom line: exposure metadata (`f/7.1 · 1/400 s · ISO 160 · 14 mm`), 10 px `text.muted`, ellipsized.
-- While expanded, compute from the latest draft proxy on a worker after committed changes with a 100 ms debounce. Show a fixed-size empty grid while waiting. Stop work on collapse.
-- **Done when** expanding shows the latest preview without rerunning filters, collapsing releases the chart space and no bins are computed while hidden.
 
 ---
 
@@ -514,8 +502,8 @@ Optional RGB histogram (region B). Phases 0–8 omit the chart, header, placehol
 
 | # | Risk / question | Proposed handling |
 |---|---|---|
-| R1 | Pinned GoYUI lacks some appearance options | Check the candidate revision and request approval before direct GoGPU work |
-| R2 | Slider lacks graded tracks and public gesture boundaries | Propose reusable GoYUI slider options before implementing §6.6 |
+| R1 | Available appearance options may fall short of §5 | Compose local styles in Studio and request approval before direct GoGPU work |
+| R2 | Slider may lack graded tracks or gesture boundaries | Implement missing behavior in the Studio parameter control (§6.6) |
 | R3 | 16-bit / float pipeline may not exist yet | Keep display pipeline 8-bit sRGB for v1, note `TODO(16bit)` in engine |
 | R4 | Batch export silently disappears | Confirm with product owner whether a "batch" tab is needed later (§12) |
 | R5 | Preset log semantics could confuse users | Show a one-line hint in the log header: "Preset includes history" |

@@ -2,6 +2,16 @@
   "version": "0.2.0",
   "configurations": [
     {
+      "name": "GoRAW Studio (Phase 1 shell)",
+      "type": "go",
+      "request": "launch",
+      "mode": "debug",
+      "program": "${workspaceFolder}/cmd/rawstudio",
+      "args": ["-ui.v2"],
+      "env": { "CGO_ENABLED": "0" },
+      "cwd": "${workspaceFolder}"
+    },
+    {
       "name": "GoRAW Studio (debug)",
       "type": "go",
       "request": "launch",
