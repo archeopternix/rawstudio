@@ -73,7 +73,7 @@ func run() error {
 	defer cancel()
 	if !*headless {
 		if *v2 {
-			return runShell()
+			return runShell(ctx, c, rawWorkingBytes, flag.Args())
 		}
 		return desktop(ctx, c, options, *project, *windowConfig, rawWorkingBytes, flag.Args())
 	}

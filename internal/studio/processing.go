@@ -131,6 +131,16 @@ type Base struct {
 }
 
 func (p Photo) Develop(ctx context.Context, c *Calibration, settings Settings, final bool) (Base, error) {
+	return p.develop(ctx, c, settings, final, !final)
+}
+
+// DevelopBase keeps the native raster for Studio's independent display proxies.
+// Use the preview demosaicer without downsampling or changing export quality.
+func (p Photo) DevelopBase(ctx context.Context, c *Calibration) (Base, error) {
+	return p.develop(ctx, c, Defaults(), false, false)
+}
+
+func (p Photo) develop(ctx context.Context, c *Calibration, settings Settings, final, downsample bool) (Base, error) {
 	if err := settings.Validate(); err != nil {
 		return Base{}, err
 	}
@@ -143,7 +153,7 @@ func (p Photo) Develop(ctx context.Context, c *Calibration, settings Settings, f
 			return Base{}, err
 		}
 		base := Base{Image: rgb, Size: rgb.Bounds().Size(), Warnings: []string{"RGB input is interpreted as sRGB."}}
-		if !final {
+		if downsample {
 			base.Image = DisplayImage(rgb)
 		}
 		return base, p.checkSource()
@@ -167,7 +177,7 @@ func (p Photo) Develop(ctx context.Context, c *Calibration, settings Settings, f
 	if result.Info.ClippedSensorSites > 0 {
 		base.Warnings = append(base.Warnings, fmt.Sprintf("%d RAW sensor sites reached the saturation threshold", result.Info.ClippedSensorSites))
 	}
-	if !final {
+	if downsample {
 		base.Image = DisplayImage(result.Image)
 	}
 	return base, ctx.Err()

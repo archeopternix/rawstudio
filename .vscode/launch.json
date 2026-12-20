@@ -2,7 +2,7 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "GoRAW Studio (Phase 1 shell)",
+      "name": "GoRAW Studio (UI v2)",
       "type": "go",
       "request": "launch",
       "mode": "debug",

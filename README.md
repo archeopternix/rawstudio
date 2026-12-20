@@ -13,6 +13,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
 
 In VS Code, select **GoRAW Studio (debug)** and press **F5** to build and start the application. This debug build skips the GoYUI close-veto patch, so closing the window may discard unsaved edits without warning. See the [desktop GoDoc](cmd/rawstudio/doc.go) and [processing GoDoc](internal/studio/doc.go) for implementation details.
 
+### Experimental single-image editor
+
+Select **GoRAW Studio (UI v2)** in VS Code or run `.\rawstudio.exe -ui.v2` with an optional image path. Use Ctrl+O or drop a file to open it. For RAW development, supply the matching profile with `-calibration`. An embedded JPEG fallback is view-only.
+
+Drag the divider to compare, double-click it to center it, or use the split button for a single preview. Scroll to zoom, drag to pan, and use Ctrl+0 for fit or Ctrl+1 for native image scale. The displayed detail is limited to the preview resolution. Hold backslash to bypass edits. Exposure is the first live adjustment. Reset returns it to zero. Edits are in memory only. Use the original desktop for saving and exporting.
+
 ## Edit and export
 
 1. Use **Open files**, **Open folder**, or drop a file on the window. Windows supports selecting several files in the native picker. The filmstrip fills in as files are rendered. Use Ctrl-click or Shift-click in the file list to select multiple rows.
