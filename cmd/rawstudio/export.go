@@ -41,10 +41,24 @@ func (s *shell) cancelExport() {
 }
 
 func (s *shell) newExportForm() *exportForm {
-	folder := filepath.Join(filepath.Dir(s.doc.photo.Path), "Export")
+	folder := s.exportFolder
+	if info, err := os.Stat(folder); err != nil || !info.IsDir() {
+		folder = filepath.Dir(s.doc.photo.Path)
+	}
+	defaults := studio.ExportOptions{JPEG: true, Quality: 90, Suffix: "_edited"}
+	if s.doc.exportOptions != nil {
+		defaults = *s.doc.exportOptions
+	}
+	codec, edge := 0, 2048
+	if !defaults.JPEG {
+		codec = 1
+	}
+	if defaults.MaxEdge > 0 {
+		edge = defaults.MaxEdge
+	}
 	f := &exportForm{
-		backEnabled: yui.NewValue(true), folder: yui.NewValue(folder), suffix: yui.NewValue(""), edge: yui.NewValue("2048"),
-		codec: yui.NewValue(0), quality: yui.NewValue(float32(90)), resize: yui.NewValue(false), metadata: yui.NewValue(true),
+		backEnabled: yui.NewValue(true), folder: yui.NewValue(folder), suffix: yui.NewValue(defaults.Suffix), edge: yui.NewValue(strconv.Itoa(edge)),
+		codec: yui.NewValue(codec), quality: yui.NewValue(float32(max(1, defaults.Quality))), resize: yui.NewValue(defaults.MaxEdge > 0), metadata: yui.NewValue(true),
 		valid: yui.NewValue(false), progress: yui.NewValue(float64(0)), summary: yui.NewValue(""), path: yui.NewValue(""), notice: yui.NewValue(""),
 	}
 	for _, v := range []yui.Value[string]{f.folder, f.suffix, f.edge} {
@@ -79,9 +93,6 @@ func checkDestination(source string, o studio.ExportOptions) error {
 		return err
 	}
 	dir := o.Directory
-	if _, err := os.Stat(dir); os.IsNotExist(err) && filepath.Clean(dir) == filepath.Join(filepath.Dir(source), "Export") {
-		dir = filepath.Dir(dir)
-	}
 	file, err := os.CreateTemp(dir, ".goraw-check-*")
 	if err != nil {
 		return fmt.Errorf("Cannot write to folder: %w", err)
@@ -186,7 +197,7 @@ func (s *shell) exportControls(f *exportForm) yui.Component {
 		}
 		picker := yui.DirectoryPicker(s.app, "Choose folder", f.folder)
 		items = append(items, yui.TextField("Destination folder").Bind(f.folder), picker.Button(),
-			yui.TextField("Filename suffix").Bind(f.suffix), yui.Checkbox("Include source metadata", f.metadata))
+			yui.TextField("Filename suffix").Bind(f.suffix), yui.Checkbox("Save editable project metadata", f.metadata))
 	}
 	items = append(items, yui.Separator(), text(f.summary), text(f.path), text(f.notice))
 	switch {
@@ -227,7 +238,9 @@ func (s *shell) exportImage() {
 		s.validateExport(f)
 		return
 	}
-	photo, edits := s.doc.photo, s.history.active()
+	photo := s.doc.photo
+	steps, cursor := s.history.snapshot()
+	s.exportFolder = o.Directory
 	ctx, cancel := context.WithCancel(s.ctx)
 	f.backEnabled.Set(false)
 	f.cancel = cancel
@@ -245,7 +258,7 @@ func (s *shell) exportImage() {
 	// The worker discards cancelled jobs. Cancel the encoder's context only
 	// so its completion callback still restores the form and reports errors.
 	s.submit(func(_ context.Context) func() {
-		path, err := photo.ExportHistory(ctx, s.calibration, edits, o, func(label string, value float64) {
+		path, err := photo.ExportProject(ctx, s.calibration, steps, cursor, o, func(label string, value float64) {
 			s.app.Post(ctx, func() {
 				if ctx.Err() == nil {
 					f.progress.Set(value)
@@ -275,4 +288,11 @@ func (s *shell) exportImage() {
 			s.app.ShowError("Export", f.body.Replace(s.exportControls(f)))
 		}
 	})
+}
+
+func (s *shell) rememberFolder(f *exportForm) {
+	folder := strings.TrimSpace(f.folder.Get())
+	if info, err := os.Stat(folder); err == nil && info.IsDir() {
+		s.exportFolder = folder
+	}
 }

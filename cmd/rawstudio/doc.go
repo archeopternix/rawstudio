@@ -3,7 +3,8 @@
 //
 // # Desktop workflow
 //
-// Open one image with Ctrl+O, drag and drop, or a command-line path.
+// Open one image or its editable .metadata.json with Ctrl+O, drag and drop,
+// or a command-line path.
 // Apply commits the active filter to in-memory history. Desktop export replays
 // that history on the full-resolution image. Headless export uses saved settings.
 //
@@ -28,6 +29,10 @@
 // available for full-resolution export even when a frame is evicted.
 // Export uses an independent cancellation context inside the worker so
 // cancellation can still deliver its cleanup callback.
+//
+// Editable metadata retains the complete log and its cursor. Opening it
+// validates the source and settings and replays the active prefix before
+// replacing the current document. The original image remains external.
 //
 // # Headless workflow
 //

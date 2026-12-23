@@ -16,6 +16,7 @@ import (
 )
 
 type shell struct {
+	exportFolder                         string
 	proxyScale                           float64
 	app                                  *yui.App
 	ctx                                  context.Context
@@ -72,7 +73,7 @@ func runShell(parent context.Context, cal *studio.Calibration, memory uint64, in
 	app.OnResize(func(w, h int) { s.window = image.Pt(w, h) })
 	defer func() { s.stopTimers(); stop(); <-s.done }()
 	input := yui.NewValue("")
-	picker := yui.FilePicker(app, "Open image", input)
+	picker := yui.FilePicker(app, "Open image or project metadata", input)
 	s.choose = func() {
 		if !s.exporting && !s.busy {
 			app.ShowError("Open image", picker.Choose())
@@ -118,6 +119,9 @@ func (s *shell) route() {
 		s.cropping = s.filter.Get() == "Crop" && s.doc != nil && !s.doc.embedded
 	}
 	if s.exporting {
+		if f := s.export; f != nil {
+			s.rememberFolder(f)
+		}
 		if f := s.export; f != nil && f.timer != nil {
 			f.timer.Stop()
 			f.revision++
@@ -209,7 +213,7 @@ func (s *shell) actions() yui.Component {
 			case "Reload":
 				b.EnabledWhen(s.loaded).OnClick(func() {
 					if s.doc != nil {
-						s.open(s.doc.photo.Path)
+						s.open(s.doc.openPath)
 					}
 				})
 			case "Undo":
@@ -281,10 +285,6 @@ func (s *shell) parameterBody() yui.Component {
 	for _, p := range panels {
 		if p.name == s.filter.Get() {
 			panel := p.gui.Panel(s.editor())
-			switch p.name {
-			case "Calibration", "Noise Reduction", "Clarity", "HSL":
-				return panel
-			}
 			return yui.Box(yui.BoxStyle{Gap: 12, Align: yui.Stretch}, panel, yui.Button("Apply").Primary().OnClick(s.apply))
 		}
 	}
@@ -292,7 +292,7 @@ func (s *shell) parameterBody() yui.Component {
 }
 
 func (s *shell) editor() api.Editor {
-	return api.Editor{Steps: s.settings.Filters, Crop: &s.settings.Crop, Size: s.doc.size, Detect: s.detect, Analyze: s.analyzeColor, AutoStraighten: s.autoStraighten, Change: s.change, Refresh: s.updateControls}
+	return api.Editor{Steps: s.settings.Filters, Crop: &s.settings.Crop, Size: s.doc.size, Detect: s.detect, Analyze: s.analyzeColor, AutoTune: s.autoTune, AutoStraighten: s.autoStraighten, Change: s.change, Refresh: s.updateControls}
 }
 
 func (s *shell) change(final bool) {

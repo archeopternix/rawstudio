@@ -19,6 +19,8 @@ Run `.\rawstudio.exe` with an optional image path. Use Ctrl+O or drop a file to 
 
 **Side by side** shows the original and enhanced image with shared pan and zoom. Each pane fits independently. **Split** aligns both layers using the same geometry. Drag the divider or double-click to center it. Toggle the active mode off for a single preview. Scroll to zoom, drag to pan, use Ctrl+0 to fit or Ctrl+1 for native scale. Hold backslash to bypass edits. Preview detail is limited to the proxy resolution.
 
+The desktop sidebar contains Crop, Rotation, White Balance, Tone, Tone Curve and Color.
+
 Adjustments appear temporarily on a downscaled image. Choose **Apply** to commit the current filter and start the next edit. **Reset** clears the current adjustment. Switching panels or entering Export discards uncommitted changes.
 
 In **Crop**, choose **Detect black borders** or drag the frame. Corners keep proportions, edge handles change one dimension, and dragging inside moves the frame. In **Rotation**, use the curved arrows for quarter turns or enter an angle from −180° to +180° and press Enter. The fine slider adjusts the angle by up to 5° in either direction. **Auto Straighten** estimates tilt from the last applied image. Review or refine the correction before choosing **Apply**. Autoscale trims empty corners for fine rotations.
@@ -26,7 +28,7 @@ In **Crop**, choose **Detect black borders** or drag the frame. Corners keep pro
 ### White balance, tone and color
 
 - **White Balance** estimates temperature and tint from neutral midtones when you click **Auto White Balance**. Choose a lighting preset or adjust the sliders. The 2500–8500 K scale approximates a correction on developed RGB, with 5500 K and zero tint as the unchanged starting point.
-- **Tone** groups Exposure (−5 to +5 EV) with Contrast, Shadows, Highlights and Auto levels. Apply commits the group as one history entry.
+- **Tone** groups Exposure (−5 to +5 EV), Contrast, Shadows and Highlights. **Auto Tune** analyzes the last applied preview and sets these sliders. The status bar explains when no adjustment is needed or the photo has too little tonal detail. Refine the result and choose **Apply** to commit one history step.
 - **Color** includes **Correct Color Cast**. It sets the Cyan–Red, Magenta–Green and Yellow–Blue sliders independently of Saturation and Vibrance.
 
 Both automatic color tools use the last applied preview. If there are too few reliable neutral samples, the status bar reports this and preserves the controls. Refine the proposed values before applying. Export uses the same values.
@@ -35,7 +37,7 @@ Both automatic color tools use the last applied preview. If there are too few re
 
 Each successful **Apply** adds one step. Press **Ctrl+Z** to undo and **Ctrl+Shift+Z** or **Ctrl+Y** to redo. Click a history entry to restore that state directly. The newest entries appear first. The highlighted entry is current and dimmed entries are available to redo. Collapse the panel by clicking its header.
 
-**Back to original** restores the loaded image. You can still redo edits until you apply a new filter. Applying a filter from an earlier position replaces the redo branch. The panel retains the latest 500 steps individually and groups older edits into **Earlier edits**. History lives in memory and closes with the document.
+**Back to original** restores the loaded image. You can still redo edits until you apply a new filter. Applying a filter from an earlier position replaces the redo branch. The panel retains the latest 500 steps individually and groups older edits into **Earlier edits**. Save editable project metadata during export to reopen this history later.
 
 ### Desktop export
 
@@ -43,11 +45,21 @@ Open **Export** with **Ctrl+E**. The preview and output include applied edits th
 
 - Choose **JPEG** (quality 1–100, default 90) or **16-bit PNG**. Both use sRGB.
 - Leave **Limit long edge** off for full resolution. Enabling it reduces larger images without enlarging smaller ones.
-- Choose an existing writable folder or use the default **Export** folder beside the source. Add a filename suffix to avoid collisions. The resolved filename and dimensions appear before export.
-- **Include source metadata** controls source details in the accompanying `.metadata.json` file. Turning it off retains technical output information.
+- The first desktop export starts in the source folder. The folder picker remembers your last selection across images until the application exits. Choose an existing writable directory. The default `_edited` suffix keeps the original filename distinct. Review the resolved filename and dimensions before exporting.
+- **Save editable project metadata** is on by default. The accompanying `.metadata.json` file includes local file paths, source identity, camera details and edit history. Turn it off to share only technical output information.
 - Choose **Export image** to begin. **Cancel** or **Esc** requests cancellation. After success, choose **Open folder** or **Export again**. Existing images and metadata files are protected from replacement.
 
-Export writes a rendered copy. It does not save the editable history.
+### Reopen an editing project
+
+Open the exported `.metadata.json` file with **Ctrl+O**, drag it into GoRAW Studio, or pass its path at startup.
+
+```powershell
+.\rawstudio.exe .\IMG0001_edited.jpg.metadata.json
+```
+
+The original image must still be available. The rendered export is optional. GoRAW Studio checks the relative source path first, then the absolute path. If the file moved, select it when prompted. A changed checksum requires confirmation. RAW projects also require the matching calibration and matrix profile.
+
+The project restores the history cursor, undo and redo entries, format, quality, resize and suffix. The output folder follows the current session. Older metadata with a source filename and checksum can reopen the original, but cannot recover edits that were never recorded.
 
 ## Command-line export
 

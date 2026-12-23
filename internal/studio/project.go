@@ -110,10 +110,12 @@ type Calibration struct {
 	Compression uint32    `json:"compression"`
 	White       []float64 `json:"white"`
 	sourceHash  string
+	sourcePath  string
 	profile     rawdevelop.MatrixProfile
 }
 
-func ReadCalibration(path string) (*Calibration, error) {
+func ReadCalibration(path string) (*Calibration, error) { return readCalibration(path, false) }
+func readCalibration(path string, localOnly bool) (*Calibration, error) {
 	data, err := readConfig(path)
 	if err != nil {
 		return nil, fmt.Errorf("read calibration: %w", err)
@@ -135,6 +137,9 @@ func ReadCalibration(path string) (*Calibration, error) {
 	if !filepath.IsAbs(profilePath) {
 		profilePath = filepath.Join(filepath.Dir(path), profilePath)
 	}
+	if localOnly && strings.HasPrefix(filepath.ToSlash(profilePath), "//") {
+		return nil, errors.New("select a network calibration explicitly")
+	}
 	profile, err := readConfig(profilePath)
 	if err != nil {
 		return nil, fmt.Errorf("read matrix profile: %w", err)
@@ -155,6 +160,10 @@ func ReadCalibration(path string) (*Calibration, error) {
 	h.Write([]byte{0})
 	h.Write(profile)
 	c.sourceHash = hex.EncodeToString(h.Sum(nil))
+	c.sourcePath, err = filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
 	return &c, nil
 }
 

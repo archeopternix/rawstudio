@@ -12,12 +12,9 @@ import (
 	"github.com/archeopternix/rawstudio/internal/studio"
 )
 
-const historyLimit = 500
+const historyLimit = studio.HistoryLimit
 
-type historyEntry struct {
-	name, summary, stamp string
-	edit                 studio.Settings
-}
+type historyEntry = studio.ProjectStep
 type frameState struct {
 	output, aligned *image.RGBA
 	size            image.Point
@@ -27,7 +24,7 @@ type checkpoint struct {
 	frameState
 }
 type editHistory struct {
-	baseline []studio.Settings
+	baseline []historyEntry
 	entries  []historyEntry
 	cursor   int // number of active entries, -1 means original before a rolled baseline
 	cache    []checkpoint
@@ -38,9 +35,11 @@ func (h *editHistory) active() []studio.Settings {
 		return nil
 	}
 	edits := make([]studio.Settings, 0, len(h.baseline)+h.cursor)
-	edits = append(edits, h.baseline...)
+	for _, e := range h.baseline {
+		edits = append(edits, e.Edit)
+	}
 	for _, e := range h.entries[:h.cursor] {
-		edits = append(edits, e.edit)
+		edits = append(edits, e.Edit)
 	}
 	return edits
 }
@@ -69,11 +68,11 @@ func (h *editHistory) append(name string, edit studio.Settings) bool {
 	if h.cursor < 0 {
 		*h = editHistory{}
 	}
-	h.entries = append(h.entries[:h.cursor], historyEntry{name, describeEdit(edit), time.Now().Format("15:04:05"), edit})
+	h.entries = append(h.entries[:h.cursor], historyEntry{Name: name, Time: time.Now(), Edit: edit})
 	h.cursor++
 	overflow := h.cursor > historyLimit
 	if overflow {
-		h.baseline = append(h.baseline, h.entries[0].edit)
+		h.baseline = append(h.baseline, h.entries[0])
 		h.entries = h.entries[1:]
 		h.cursor--
 	}
@@ -152,21 +151,21 @@ func (h *editHistory) restore(ctx context.Context, d *document, target int) (fra
 	var err error
 	if start < 0 {
 		for _, edit := range h.baseline {
-			if f, err = f.apply(ctx, edit); err != nil {
+			if f, err = f.apply(ctx, edit.Edit); err != nil {
 				return f, err
 			}
 		}
 		start = 0
 	}
 	for _, e := range h.entries[start:target] {
-		if f, err = f.apply(ctx, e.edit); err != nil {
+		if f, err = f.apply(ctx, e.Edit); err != nil {
 			return f, err
 		}
 	}
 	return f, nil
 }
 
-func (s *shell) commitFrame(ctx context.Context, f frameState, commit func() string) (func(), error) {
+func (f frameState) prepare(ctx context.Context) (func(*document), error) {
 	linear, err := preview.Linearize(ctx, f.output)
 	if err != nil {
 		return nil, err
@@ -175,10 +174,20 @@ func (s *shell) commitFrame(ctx context.Context, f frameState, commit func() str
 	if err = draft.prepare(ctx, linear, preview.DraftEdge); err != nil {
 		return nil, err
 	}
-	return func() {
-		d := s.doc
+	return func(d *document) {
 		d.view = resolution{neutral: f.output, proxy: linear}
 		d.draft, d.aligned, d.size = draft, f.aligned, f.size
+	}, nil
+}
+
+func (s *shell) commitFrame(ctx context.Context, f frameState, commit func() string) (func(), error) {
+	install, err := f.prepare(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return func() {
+		d := s.doc
+		install(d)
 		msg := commit()
 		s.history.remember(f)
 		s.settings = studio.Defaults()
@@ -233,7 +242,7 @@ func (s *shell) historyRows() []yui.Component {
 	}
 	for i := len(h.entries) - 1; i >= 0; i-- {
 		e := h.entries[i]
-		row(i+1, fmt.Sprintf("%d   %s   %s   %s", len(h.baseline)+i+1, e.stamp, e.name, e.summary))
+		row(i+1, fmt.Sprintf("%d   %s   %s   %s", len(h.baseline)+i+1, e.Time.Format("15:04:05"), e.Name, describeEdit(e.Edit)))
 	}
 	if len(h.baseline) > 0 {
 		row(0, "Earlier edits")
@@ -242,4 +251,23 @@ func (s *shell) historyRows() []yui.Component {
 		row(0, "Original")
 	}
 	return rows
+}
+
+func (h *editHistory) snapshot() ([]studio.ProjectStep, int) {
+	steps := make([]studio.ProjectStep, 0, len(h.baseline)+len(h.entries))
+	steps = append(steps, h.baseline...)
+	steps = append(steps, h.entries...)
+	cursor := len(h.baseline) + h.cursor
+	if h.cursor < 0 {
+		cursor = 0
+	}
+	return steps, cursor
+}
+func historyFromProject(p *studio.Project) editHistory {
+	cut := max(0, len(p.History)-historyLimit)
+	cursor := p.Cursor - cut
+	if cursor < 0 {
+		cursor = -1
+	}
+	return editHistory{baseline: p.History[:cut:cut], entries: p.History[cut:], cursor: cursor}
 }

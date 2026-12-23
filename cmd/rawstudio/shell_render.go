@@ -14,13 +14,15 @@ import (
 )
 
 type document struct {
-	photo       studio.Photo
-	source      studio.Base
-	size        image.Point
-	aligned     *image.RGBA
-	pristine    *image.RGBA
-	draft, view resolution
-	embedded    bool
+	openPath      string
+	exportOptions *studio.ExportOptions
+	photo         studio.Photo
+	source        studio.Base
+	size          image.Point
+	aligned       *image.RGBA
+	pristine      *image.RGBA
+	draft, view   resolution
+	embedded      bool
 }
 
 type resolution struct {
@@ -44,13 +46,9 @@ func (r *resolution) prepare(ctx context.Context, base *preview.Image, edge int)
 	return nil
 }
 
-func (s *shell) decode(ctx context.Context, path string) (*document, error) {
-	photo, err := studio.Open(ctx, path)
-	if err != nil {
-		return nil, err
-	}
+func (s *shell) decode(ctx context.Context, photo studio.Photo, calibration *studio.Calibration) (*document, error) {
 	photo.RawWorkingBytes = s.rawMemory
-	base, err := photo.DevelopBase(ctx, s.calibration)
+	base, err := photo.DevelopBase(ctx, calibration)
 	if err != nil && !base.Embedded {
 		return nil, err
 	}
@@ -122,59 +120,66 @@ func (s *shell) open(path string) {
 		return
 	}
 	s.confirm("Open another image and discard unsaved edits?", func() {
-		s.stopTimers()
-		s.loading = true
-		s.publish()
-		s.message.Set("Loading " + filepath.Base(path))
-		s.updateControls()
-		s.submit(func(ctx context.Context) func() {
-			d, err := s.decode(ctx, path)
-			return func() {
-				s.loading = false
-				if err != nil {
-					s.message.Set("Load failed")
-					s.publish()
-					s.updateControls()
-					if s.doc != nil {
-						s.discard()
-					}
-					s.app.ShowError("Open image", err)
-					return
-				}
-				s.doc = d
-				s.original, s.aligned = d.pristine, d.pristine
-				s.bypass = false
-				s.split.Set(.5)
-				s.settings = studio.Defaults()
-				s.dirty.Set(false)
-				s.history = editHistory{}
-				s.export = nil
-				s.refreshHistory()
-				s.cropping = s.filter.Get() == "Crop" && !d.embedded
-				s.filename.Set(filepath.Base(d.photo.Path))
-				size := d.size
-				info := fmt.Sprintf("%d × %d", size.X, size.Y)
-				m := d.photo.Info.Metadata
-				if m.ISO != 0 {
-					info += fmt.Sprintf("   ISO %d", m.ISO)
-				}
-				if m.ExposureSeconds > 0 {
-					info += fmt.Sprintf("   %.4g s", m.ExposureSeconds)
-				}
-				if m.Aperture > 0 {
-					info += fmt.Sprintf("   f/%.1f", m.Aperture)
-				}
-				if d.embedded {
-					info += "   Embedded JPEG only · RAW development unavailable"
-				}
-				s.details.Set(info)
+		s.loadDocument(openRequest{path: path})
+	})
+}
 
-				s.fit()
-				s.swapPreview(d.pristine, d.pristine, d.pristine)
+func (s *shell) loadDocument(req openRequest) {
+	s.stopTimers()
+	s.loading = true
+	s.publish()
+	s.message.Set("Loading " + filepath.Base(req.path))
+	s.updateControls()
+	s.submit(func(ctx context.Context) func() {
+		result, err := s.readDocument(ctx, req)
+		return func() {
+			if err != nil {
+				s.loading = false
 				s.publish()
 				s.updateControls()
+				s.handleOpenError(req, err)
+				return
 			}
-		})
+			d := result.doc
+			if d.exportOptions != nil {
+				s.filter.Set("")
+			}
+			s.loading = false
+			s.doc = d
+			s.calibration = result.calibration
+			s.original, s.aligned = d.pristine, d.pristine
+			s.bypass = false
+			s.split.Set(.5)
+			s.settings = studio.Defaults()
+			s.dirty.Set(false)
+			s.history = result.history
+			s.export = nil
+			s.refreshHistory()
+			s.cropping = s.filter.Get() == "Crop" && !d.embedded
+			s.filename.Set(filepath.Base(d.photo.Path))
+			size := d.size
+			info := fmt.Sprintf("%d × %d", size.X, size.Y)
+			m := d.photo.Info.Metadata
+			if m.ISO != 0 {
+				info += fmt.Sprintf("   ISO %d", m.ISO)
+			}
+			if m.ExposureSeconds > 0 {
+				info += fmt.Sprintf("   %.4g s", m.ExposureSeconds)
+			}
+			if m.Aperture > 0 {
+				info += fmt.Sprintf("   f/%.1f", m.Aperture)
+			}
+			if d.embedded {
+				info += "   Embedded JPEG only · RAW development unavailable"
+			}
+			s.details.Set(info)
+
+			s.fit()
+			s.swapPreview(d.pristine, d.aligned, d.view.neutral)
+			s.message.Set(result.notice)
+			s.publish()
+			s.updateControls()
+		}
 	})
 }
 

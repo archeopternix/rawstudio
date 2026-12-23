@@ -13,7 +13,9 @@ type Panel struct{}
 func (Panel) Panel(e api.Editor) yui.Component {
 	ev := exposure.Filter{}.Parameters()
 	tone := logic.Filter{}.Parameters()
-	items := append(controls.Fields(e, ev...), yui.Separator())
-	items = append(items, controls.Fields(e, tone...)...)
+	items := []yui.Component{yui.Button("Auto Tune").OnClick(e.AutoTune)}
+	items = append(items, controls.Fields(e, ev...)...)
+	items = append(items, yui.Separator())
+	items = append(items, controls.Fields(e, tone[:3]...)...)
 	return controls.WithReset(e, append(ev, tone...), items)
 }

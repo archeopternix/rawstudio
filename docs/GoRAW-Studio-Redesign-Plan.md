@@ -12,7 +12,7 @@ This backlog tracks outstanding work and verification. Phase numbers refer to th
 
 ### Phase 4 — Filter controls
 
-- Finish graded tracks, curve editing, white balance sampling and the Clarity, HSL, Noise Reduction and Calibration panels.
+- Finish remaining graded tracks, curve editing and white balance sampling.
 - Verify formatting, double-click reset, Alt-reset and the interaction budget with combined filters.
 
 ### Phase 6 — Presets
@@ -31,6 +31,12 @@ This backlog tracks outstanding work and verification. Phase numbers refer to th
 - **Phases 1–3** — Check continuous resize, divider responsiveness, flicker and default-frame identity on reference hardware. Measure §8 latency. The Sony ARW target requires decoder support or a separately documented supported RAW fixture with calibration.
 - **Phase 5** — Verify 100 Apply operations followed by 100 undos restore the original pixels. Jump from step 50 to 3 with one publication. Check branch truncation, rollover at 500, collapse and reopen, geometry restoration and export after undo.
 - **Phase 7** — Exercise the desktop folder picker, invalid destinations, JPEG quality 90, 16-bit PNG, retry and Open folder. Measure cancellation through actual worker completion against the 200 ms target during development, filtering, resizing and encoding. Check cleanup of incomplete images and metadata.
+
+## Phase v2.0 — Advanced Filters
+
+- Complete the Clarity, HSL, Noise Reduction and Calibration panels.
+- Reintroduce Sharpening and Effects in the desktop sidebar after reviewing their controls and preview performance.
+- Verify Apply, Reset, history, project restoration and full-resolution export across all six panels. Maintain compatibility with the existing processing operations and RAW calibration workflow.
 
 ## Deferred export options
 

@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -99,7 +100,7 @@ func (options ExportOptions) Preflight(sources []string) []error {
 }
 
 func (p Photo) Export(ctx context.Context, c *Calibration, settings Settings, options ExportOptions, stage func(string)) (string, error) {
-	return p.export(ctx, c, settings, nil, options, stage, nil)
+	return p.export(ctx, c, settings, nil, options, stage, nil, nil)
 }
 
 // ExportEdits replays desktop edits in Apply order on the developed source.
@@ -112,7 +113,7 @@ func (p Photo) ExportHistory(ctx context.Context, c *Calibration, edits []Settin
 	if progress == nil {
 		progress = func(string, float64) {}
 	}
-	return p.export(ctx, c, Settings{}, edits, options, func(string) {}, progress)
+	return p.export(ctx, c, Settings{}, edits, options, func(string) {}, progress, nil)
 }
 
 // Destination resolves the image path without creating any files.
@@ -138,7 +139,7 @@ func replay(ctx context.Context, base Base, edits []Settings, progress func(stri
 	return base.Image, ctx.Err()
 }
 
-func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, edits []Settings, options ExportOptions, stage func(string), progress func(string, float64)) (string, error) {
+func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, edits []Settings, options ExportOptions, stage func(string), progress func(string, float64), project *Project) (string, error) {
 	path, err := options.target(p.Path)
 	if err != nil {
 		return "", err
@@ -175,8 +176,10 @@ func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, ed
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return "", fmt.Errorf("create export directory: %w", err)
+	if project == nil {
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			return "", fmt.Errorf("create export directory: %w", err)
+		}
 	}
 	stage("Encoding")
 	if progress != nil {
@@ -192,6 +195,9 @@ func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, ed
 		"orientation": 1, "algorithms": algorithms, "calibration_sha256": p.calibrationHash(c),
 	}
 	if !options.Private {
+		if project != nil {
+			metadata["project"] = project
+		}
 		metadata["source_filename"] = filepath.Base(p.Path)
 		metadata["source_sha256"] = p.Identity.SHA256
 		metadata["camera_make"] = p.Info.Metadata.Make
@@ -207,7 +213,20 @@ func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, ed
 	if err := p.checkSource(); err != nil {
 		return "", err
 	}
-	if err := writeAtomic(ctx, metaPath, false, func(w io.Writer) error { return writeConfig(w, metadata) }); err != nil {
+	if err := writeAtomic(ctx, metaPath, false, func(w io.Writer) error {
+		if project != nil && !options.Private {
+			var buf bytes.Buffer
+			if err := writeConfig(&buf, metadata); err != nil {
+				return err
+			}
+			if buf.Len() > maxProjectBytes {
+				return errors.New("project metadata exceeds 32 MiB")
+			}
+			_, err := buf.WriteTo(w)
+			return err
+		}
+		return writeConfig(w, metadata)
+	}); err != nil {
 		return "", fmt.Errorf("write export metadata: %w", err)
 	}
 	err = writeAtomic(ctx, path, false, func(w io.Writer) error {
