@@ -201,7 +201,7 @@ func (s *shell) commitFrame(ctx context.Context, f frameState, commit func() str
 
 func (s *shell) jump(target int) {
 	h := &s.history
-	if s.busy || s.loading || s.confirming || s.exporting || s.doc == nil || s.doc.embedded || target == h.cursor || target > len(h.entries) || target < 0 && (target != -1 || len(h.baseline) == 0) {
+	if s.busy || s.loading || s.confirming || s.exporting || s.doc == nil || target == h.cursor || target > len(h.entries) || target < 0 && (target != -1 || len(h.baseline) == 0) {
 		return
 	}
 	s.runBusy("Restoring history", func(ctx context.Context) (func(), error) {
@@ -221,7 +221,7 @@ func (s *shell) redo() { s.jump(s.history.cursor + 1) }
 
 func (s *shell) historyRows() []yui.Component {
 	h := &s.history
-	if s.doc == nil || s.doc.embedded {
+	if s.doc == nil {
 		return []yui.Component{yui.Text("No edits yet").Muted()}
 	}
 	rows := []yui.Component{}

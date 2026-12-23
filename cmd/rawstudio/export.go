@@ -101,7 +101,7 @@ func checkDestination(source string, o studio.ExportOptions) error {
 }
 
 func (s *shell) validateExport(f *exportForm) {
-	if s.doc == nil || s.doc.embedded || f.cancel != nil {
+	if s.doc == nil || f.cancel != nil {
 		return
 	}
 	f.revision++
@@ -162,18 +162,15 @@ func (s *shell) exportPage() yui.Component {
 	back := yui.Button("Back").OnClick(s.route)
 	var body yui.Component = yui.Text("Open an image to export.").Muted()
 	if s.doc != nil {
-		if s.doc.embedded {
-			body = yui.Text("Embedded preview only. RAW development is required.").Muted()
-		} else {
-			if s.export == nil {
-				s.export = s.newExportForm()
-			}
-			f := s.export
-			back.EnabledWhen(f.backEnabled)
-			s.validateExport(f)
-			f.body = yui.NewRegion(s.exportControls(f))
-			body = f.body
+
+		if s.export == nil {
+			s.export = s.newExportForm()
 		}
+		f := s.export
+		back.EnabledWhen(f.backEnabled)
+		s.validateExport(f)
+		f.body = yui.NewRegion(s.exportControls(f))
+		body = f.body
 	}
 	options := yui.Box(yui.BoxStyle{Width: theme.Rail + theme.Panel, PaddingX: 16, PaddingY: 16, Align: yui.Stretch}, yui.Expanded(yui.Scroll().Children(body)))
 	return yui.Box(yui.BoxStyle{Align: yui.Stretch}, bar(back, yui.Text("Export").Bold()),

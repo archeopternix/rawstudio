@@ -22,7 +22,6 @@ type document struct {
 	aligned       *image.RGBA
 	pristine      *image.RGBA
 	draft, view   resolution
-	embedded      bool
 }
 
 type resolution struct {
@@ -49,10 +48,13 @@ func (r *resolution) prepare(ctx context.Context, base *preview.Image, edge int)
 func (s *shell) decode(ctx context.Context, photo studio.Photo, calibration *studio.Calibration) (*document, error) {
 	photo.RawWorkingBytes = s.rawMemory
 	base, err := photo.DevelopBase(ctx, calibration)
-	if err != nil && !base.Embedded {
+	if err != nil {
 		return nil, err
 	}
-	d := &document{photo: photo, embedded: base.Embedded}
+	if photo.RGB == "pcd" {
+		photo.PCDSize = base.Size
+	}
+	d := &document{photo: photo}
 	d.source, d.size = base, base.Image.Bounds().Size()
 	linear, err := preview.Linearize(ctx, base.Image)
 	if err != nil {
@@ -155,7 +157,7 @@ func (s *shell) loadDocument(req openRequest) {
 			s.history = result.history
 			s.export = nil
 			s.refreshHistory()
-			s.cropping = s.filter.Get() == "Crop" && !d.embedded
+			s.cropping = s.filter.Get() == "Crop"
 			s.filename.Set(filepath.Base(d.photo.Path))
 			size := d.size
 			info := fmt.Sprintf("%d × %d", size.X, size.Y)
@@ -169,8 +171,11 @@ func (s *shell) loadDocument(req openRequest) {
 			if m.Aperture > 0 {
 				info += fmt.Sprintf("   f/%.1f", m.Aperture)
 			}
-			if d.embedded {
-				info += "   Embedded JPEG only · RAW development unavailable"
+			if d.photo.RGB == "pcd" {
+				info += "   Photo CD " + d.source.Resolution
+				if len(d.source.Warnings) > 0 {
+					result.notice += " · " + d.source.Warnings[0]
+				}
 			}
 			s.details.Set(info)
 

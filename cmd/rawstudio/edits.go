@@ -32,7 +32,7 @@ func (s *shell) discard() {
 	s.stopTimers()
 	s.invalidate()
 	s.settings = studio.Defaults()
-	s.cropping = s.doc != nil && !s.doc.embedded && s.filter.Get() == "Crop"
+	s.cropping = s.doc != nil && s.filter.Get() == "Crop"
 	s.bypass = false
 	s.restorePreview()
 	s.updateControls()

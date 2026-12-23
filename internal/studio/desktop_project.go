@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"os"
 	"path/filepath"
@@ -31,6 +32,7 @@ type Project struct {
 	Source          string        `json:"source_path"`
 	Relative        string        `json:"relative_source,omitempty"`
 	Bytes           int64         `json:"source_bytes"`
+	PCDSize         *image.Point  `json:"pcd_size,omitempty"`
 	CalibrationPath string        `json:"calibration_path,omitempty"`
 	CalibrationID   string        `json:"calibration_id,omitempty"`
 	History         []ProjectStep `json:"history"`
@@ -152,6 +154,9 @@ func (p Photo) ExportProject(ctx context.Context, c *Calibration, steps []Projec
 		relative = ""
 	}
 	project := &Project{Schema: projectSchema, Application: "GoRAW Studio 2.0", Source: p.Path, Relative: filepath.ToSlash(relative), Bytes: p.Identity.Size, History: steps, Cursor: cursor, Export: o}
+	if p.RGB == "pcd" {
+		project.PCDSize = &p.PCDSize
+	}
 	if c != nil && p.RGB == "" {
 		project.CalibrationID = c.ID
 		project.CalibrationPath = c.sourcePath

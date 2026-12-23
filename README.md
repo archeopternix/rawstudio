@@ -1,6 +1,6 @@
 # go-rawstudio
 
-GoRAW Studio is a Windows-first RAW developer and photo restoration application. The command-line exporter reads existing edit settings beside the source or in a project folder. It targets Panasonic DMC-LX10 and DMC-LX15 RW2 captures and supports direct sRGB JPEG and PNG editing.
+GoRAW Studio is a Windows-first RAW developer and photo restoration application. The command-line exporter reads existing edit settings beside the source or in a project folder. It targets Panasonic DMC-LX10 and DMC-LX15 RW2 captures and supports Kodak Photo CD, sRGB JPEG and PNG editing.
 
 ## Build and run
 
@@ -15,7 +15,7 @@ In VS Code, select **GoRAW Studio (debug)** and press **F5** to build and start 
 
 ### Single-image editor
 
-Run `.\rawstudio.exe` with an optional image path. Use Ctrl+O or drop a file to open it. For RAW development, supply the matching profile with `-calibration`. An embedded JPEG fallback is view-only.
+Run `.\rawstudio.exe` with an optional image path. Use Ctrl+O or drop a file to open it. Supported LX10/LX15 captures open directly from the sensor data. Use `-calibration` to supply a matching custom calibration. If no profile matches, the desktop prompts for a calibration file before opening the editor.
 
 **Side by side** shows the original and enhanced image with shared pan and zoom. Each pane fits independently. **Split** aligns both layers using the same geometry. Drag the divider or double-click to center it. Toggle the active mode off for a single preview. Scroll to zoom, drag to pan, use Ctrl+0 to fit or Ctrl+1 for native scale. Hold backslash to bypass edits. Preview detail is limited to the proxy resolution.
 
@@ -101,7 +101,9 @@ export:
 
 ## RAW calibration and input support
 
-Supply a verified local [rawdevelop matrix profile](https://github.com/archeopternix/go-rawdevelop/blob/ab341d1905f9c57e433fe83caf4dbcd5a74c516f/docs/camera-profiles.md) and a calibration JSON file. The calibration must match the camera, ISO, sensor geometry, bit depth, RAW version and compression. White codes are listed in CFA site order. Relative profile paths resolve beside the calibration file.
+The desktop and CLI use the [RawTherapee 5.9 LX matrix and ISO saturation codes](https://github.com/RawTherapee/RawTherapee/blob/5.9/rtengine/camconst.json#L2528-L2538) for the listed ISO settings on 5488 × 3664 LX10/LX15 sensors. The decoder supplies black levels, as-shot white balance and the active crop. Projects record a calibration digest so they can reload the same profile.
+
+For custom calibration, supply a verified local [rawdevelop matrix profile](https://github.com/archeopternix/go-rawdevelop/blob/ab341d1905f9c57e433fe83caf4dbcd5a74c516f/docs/camera-profiles.md) and a calibration JSON file. The calibration must match the camera, ISO, sensor geometry, bit depth, RAW version and compression. White codes are listed in CFA site order. Relative profile paths resolve beside the calibration file.
 
 This example describes the pinned decoder's LX15 reference capture. Use the values verified for your own capture mode when opening other files.
 
@@ -124,15 +126,16 @@ This example describes the pinned decoder's LX15 reference capture. Use the valu
 
 | Input | Capability |
 | --- | --- |
-| Panasonic LX10/LX15 RW2, version 0360, RawFormat 4, compression 34316, 12-bit | RAW development with matching calibration |
+| Panasonic LX10/LX15 RW2, version 0360, RawFormat 4, compression 34316, 12-bit | Full sensor development with automatic or custom calibration |
+| Kodak Photo CD (.pcd) | [go-pcddecode](https://github.com/archeopternix/go-pcddecode) selects the highest available native level and applies orientation in 16-bit sRGB. Keep Pro 64Base companion files with the source. Projects require the original decoded dimensions. |
 | Other RAW files | Content recognition and metadata where supported by the decoder |
 | JPEG, PNG | Direct editing for standard sRGB inputs. Untagged RGB is assumed to be sRGB. Convert ICC-tagged images and apply any RGB EXIF rotation before opening. |
 
-One worker runs previews and exports. The app accepts at most 25 megapixels and 128 MiB per source. The desktop reserves up to 64 MiB for cached history frames in addition to the current image and display proxies. See the [desktop architecture](cmd/rawstudio/doc.go) for rendering and history details. `-raw-memory-mib` sets the RAW developer's working allocation limit (512 MiB by default). Decoder buffers, RGB filters and the desktop have additional memory costs. Embedded Panasonic JPEGs are read independently of RAW development and are view-only. TIFF export and slide-session calibration remain in the [concept backlog](docs/GoRAW-Studio-Redesign-Concept.md).
+One worker runs previews and exports. The app accepts up to 25 megapixels for RAW, JPEG and PNG, or 6144 × 4096 for Photo CD. The source file limit is 128 MiB. The desktop reserves up to 64 MiB for cached history frames in addition to the current image and display proxies. See the [desktop architecture](cmd/rawstudio/doc.go) for rendering and history details. `-raw-memory-mib` sets the RAW developer's working allocation limit (512 MiB by default). Decoder buffers, RGB filters and the desktop have additional memory costs. The desktop never substitutes an embedded JPEG for RAW sensor data. TIFF export and slide-session calibration remain in the [concept backlog](docs/GoRAW-Studio-Redesign-Concept.md).
 
 ## Dependencies and validation
 
-The pinned revisions are recorded in `go.mod` and `go.sum`. GoYUI supplies desktop widgets, rawdecode supplies RAW identification and sensor decode, rawdevelop supplies calibrated development, and photofilters supplies typed RGB adjustments and analysis. Rawdevelop declares GPL-2.0-only, rawdecode ships the GPL version 2 license text, and GoYUI and photofilters use MIT. Settings use the [MIT-licensed go-yaml parser](https://pkg.go.dev/github.com/goccy/go-yaml@v1.19.2). Camera profiles and RAW fixtures are supplied locally because redistribution rights vary by file.
+The pinned revisions are recorded in `go.mod` and `go.sum`. GoYUI supplies desktop widgets, rawdecode supplies RAW identification and sensor decode, rawdevelop supplies calibrated development, and photofilters supplies typed RGB adjustments and analysis. Rawdevelop and go-pcddecode declare GPL-2.0-only, rawdecode ships the GPL version 2 license text, and GoYUI and photofilters use MIT. Settings use the [MIT-licensed go-yaml parser](https://pkg.go.dev/github.com/goccy/go-yaml@v1.19.2). Custom camera profiles and RAW fixtures are supplied locally because redistribution rights vary by file.
 
 Both reference captures exported as 5472 × 3648, 16-bit sRGB PNG. The LX10 sample has SHA-256 `7c63ca645b22ce5914b3c223e44c6b18e293e0c3d052a1206636dfbfb6c9a65e`. Its RCD export peaked at about 650 MiB of process working set on Windows. The LX15 sample hash is `f4b82be409dda0112f650a9a880859f564d01cacba6a0a8ce0fc68cd5733fefa`. [Input fixtures and upstream validation](https://github.com/archeopternix/go-rawdecode/blob/3ead195df611ba34fcbf4131070c8401e2fa0888/docs/rw2-format.md)
 

@@ -89,14 +89,18 @@ func run() error {
 		if err == nil {
 			photo.ProjectDirectory = *project
 			photo.RawWorkingBytes = rawWorkingBytes
-			settings, sidecarErr := photo.Sidecar(c)
+			cal := c
+			if cal == nil {
+				cal = photo.DefaultCalibration()
+			}
+			settings, sidecarErr := photo.Sidecar(cal)
 			if errors.Is(sidecarErr, os.ErrNotExist) {
 				settings, sidecarErr = studio.Defaults(), nil
 			}
 			err = sidecarErr
 			if err == nil {
 				var output string
-				output, err = photo.Export(ctx, c, settings, options, func(stage string) { log.Printf("%s: %s", path, stage) })
+				output, err = photo.Export(ctx, cal, settings, options, func(stage string) { log.Printf("%s: %s", path, stage) })
 				if err == nil {
 					fmt.Println(output)
 				}

@@ -35,26 +35,26 @@ type shell struct {
 	front  *image.RGBA
 	window image.Point
 
-	first, second, output      yui.Value[image.Image]
-	view                       yui.Value[media.ViewportState]
-	split                      yui.Value[float32]
-	comparing, loaded          yui.Value[bool]
-	settings                   studio.Settings
-	history                    editHistory
-	canUndo, canRedo           yui.Value[bool]
-	export                     *exportForm
-	busy                       bool
-	refreshHistory             func()
-	revision                   uint64
-	dirty, side                yui.Value[bool]
-	cropping                   bool
-	original, aligned          *image.RGBA
-	filename, details, message yui.Value[string]
-	choose                     func()
-	controls, canvas           *yui.Region
-	page                       *yui.Region
-	filter                     yui.Value[string]
-	exporting, collapsed       bool
+	first, second, output       yui.Value[image.Image]
+	view                        yui.Value[media.ViewportState]
+	split                       yui.Value[float32]
+	comparing, loaded           yui.Value[bool]
+	settings                    studio.Settings
+	history                     editHistory
+	canUndo, canRedo            yui.Value[bool]
+	export                      *exportForm
+	busy                        bool
+	refreshHistory              func()
+	revision                    uint64
+	dirty, side                 yui.Value[bool]
+	cropping                    bool
+	original, aligned           *image.RGBA
+	filename, details, message  yui.Value[string]
+	choose                      func()
+	controls, canvas, railItems *yui.Region
+	page                        *yui.Region
+	filter                      yui.Value[string]
+	exporting, collapsed        bool
 }
 
 func runShell(parent context.Context, cal *studio.Calibration, memory uint64, initial []string) error {
@@ -87,6 +87,9 @@ func runShell(parent context.Context, cal *studio.Calibration, memory uint64, in
 		}
 	})()
 	defer s.filter.SubscribeForever(func(string) {
+		if s.railItems != nil && !s.exporting {
+			s.app.ShowError("Filters", s.railItems.Replace(s.filterButtons()))
+		}
 		if s.busy {
 			return
 		}
@@ -116,7 +119,7 @@ func (s *shell) route() {
 		s.discard()
 		s.cropping = false
 	} else {
-		s.cropping = s.filter.Get() == "Crop" && s.doc != nil && !s.doc.embedded
+		s.cropping = s.filter.Get() == "Crop" && s.doc != nil
 	}
 	if s.exporting {
 		if f := s.export; f != nil {
@@ -168,7 +171,7 @@ func (s *shell) develop() yui.Component {
 			height, arrow = theme.Header, "Right"
 		}
 		items := []yui.Component{yui.Button(fmt.Sprintf("History   %d / %d", max(0, h.cursor), len(h.entries))).Icon(symbol(arrow)).TextOnly().Style(yui.ButtonStyle{IconSize: 14, Gap: 8, Height: theme.Header, LabelSize: 12, Bold: true}).OnClick(func() { s.collapsed = !s.collapsed; refresh() })}
-		if s.doc != nil && !s.doc.embedded {
+		if s.doc != nil {
 			items[0] = yui.Box(yui.BoxStyle{Horizontal: true, Height: theme.Header}, yui.Expanded(items[0]), yui.Button("Back to original").Small().TextOnly().OnClick(func() {
 				if len(h.baseline) > 0 {
 					s.jump(-1)
@@ -249,15 +252,20 @@ func (s *shell) actions() yui.Component {
 }
 
 func (s *shell) rail() yui.Component {
+	s.railItems = yui.NewRegion(s.filterButtons())
+	return yui.Box(yui.BoxStyle{Surface: yui.Raised, Width: theme.Rail, Align: yui.Stretch}, yui.Expanded(yui.Scroll().Children(s.railItems)))
+}
+
+func (s *shell) filterButtons() yui.Component {
 	var items []yui.Component
 	for _, f := range panels {
-		selected := yui.MapValue(s.filter, func(name string) bool { return name == f.name })
+		selected := yui.NewValue(s.filter.Get() == f.name)
 		b := yui.Button(f.short).Secondary().Icon(symbol(f.short)).Selected(selected).
 			Style(yui.ButtonStyle{Height: 56, Above: true, IconSize: 20, Gap: 4, LabelSize: 9}).
 			OnClick(func() { s.filter.Set(f.name) })
 		items = append(items, yui.Tooltip(b, f.name, yui.TooltipOptions{}))
 	}
-	return yui.Box(yui.BoxStyle{Width: theme.Rail, Align: yui.Stretch}, yui.Expanded(yui.Scroll().Children(items...)))
+	return yui.Box(yui.BoxStyle{Surface: yui.Raised, PaddingX: 3, PaddingY: 3, Gap: 4, Align: yui.Stretch}, items...)
 }
 
 func (s *shell) parameters() yui.Component {
@@ -278,9 +286,6 @@ func (s *shell) parameterBody() yui.Component {
 	}
 	if s.doc == nil {
 		return yui.Text("No image open").Muted()
-	}
-	if s.doc.embedded {
-		return yui.Text("Embedded preview only").Muted()
 	}
 	for _, p := range panels {
 		if p.name == s.filter.Get() {

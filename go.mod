@@ -3,6 +3,7 @@ module github.com/archeopternix/rawstudio
 go 1.27.3
 
 require (
+	github.com/archeopternix/go-pcddecode v0.0.0-20261204161937-847a02fb1d61
 	github.com/archeopternix/go-photofilters v0.0.0-20261210192908-b8e41b9f4922
 	github.com/archeopternix/go-rawdecode v0.0.0-20261214101902-3ead195df611
 	github.com/archeopternix/go-rawdevelop v0.0.0-20261214220646-ab341d1905f9

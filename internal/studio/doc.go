@@ -4,11 +4,12 @@
 // # Sources and development
 //
 // Probe identifies content and reads available metadata. Open also records a
-// source digest. Supported Panasonic LX10/LX15 RW2 files require a local
+// source digest. Supported Panasonic LX10/LX15 RW2 files use a built-in or local
 // calibration matching the camera, capture mode and four CFA saturation
 // codes. RAW development uses Malvar for fast previews and RCD for exact
 // previews and export. JPEG and PNG inputs enter the RGB pipeline directly
-// after color and orientation validation.
+// after color and orientation validation. Photo CD inputs decode to oriented
+// 16-bit sRGB at the highest available native level.
 //
 // EmbeddedPreview reads the Panasonic IFD0 JpgFromRaw range independently of
 // RAW development. The byte range and JPEG pixel count are bounded. The

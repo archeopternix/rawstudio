@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	pcd "github.com/archeopternix/go-pcddecode"
 	filters "github.com/archeopternix/go-photofilters"
 	rawdecode "github.com/archeopternix/go-rawdecode"
 	rawdevelop "github.com/archeopternix/go-rawdevelop"
@@ -41,6 +42,7 @@ type Photo struct {
 	Identity         Identity
 	Info             rawdecode.Info
 	RGB              string
+	PCDSize          image.Point
 }
 
 func Open(ctx context.Context, path string) (Photo, error) {
@@ -74,7 +76,14 @@ func open(ctx context.Context, path string, digest bool) (Photo, error) {
 	if _, err := f.ReadAt(header[:], 0); err != nil && err != io.EOF {
 		return p, fmt.Errorf("read source signature: %w", err)
 	}
+	var signature [7]byte
+	_, _ = f.ReadAt(signature[:], 2048)
 	switch {
+	case string(signature[:]) == "PCD_IPI" || string(header[:7]) == "PCD_OPA":
+		if _, err := pcd.DecodeConfig(f); err != nil {
+			return p, err
+		}
+		p.RGB = "pcd"
 	case header[0] == 0xff && header[1] == 0xd8:
 		p.RGB = "jpeg"
 	case string(header[:]) == "\x89PNG\r\n\x1a\n":
@@ -126,10 +135,11 @@ func (p Photo) checkSource() error {
 func (p Photo) CheckSource() error { return p.checkSource() }
 
 type Base struct {
-	Image    image.Image
-	Size     image.Point
-	Embedded bool
-	Warnings []string
+	Image      image.Image
+	Size       image.Point
+	Embedded   bool
+	Warnings   []string
+	Resolution string
 }
 
 func (p Photo) Develop(ctx context.Context, c *Calibration, settings Settings, final bool) (Base, error) {
@@ -149,6 +159,21 @@ func (p Photo) develop(ctx context.Context, c *Calibration, settings Settings, f
 	if err := p.checkSource(); err != nil {
 		return Base{}, err
 	}
+	if p.RGB == "pcd" {
+		result, err := pcd.DecodeFile(ctx, p.Path, pcd.Options{})
+		if err != nil {
+			return Base{}, fmt.Errorf("decode Photo CD: %w", err)
+		}
+		size := result.Image.Bounds().Size()
+		if p.PCDSize != (image.Point{}) && p.PCDSize != size {
+			return Base{}, errors.New("Photo CD resolution changed. Check the companion files and reopen the source")
+		}
+		base := Base{Image: result.Image, Size: size, Warnings: result.Warnings, Resolution: result.Resolution.String()}
+		if downsample {
+			base.Image = DisplayImage(result.Image)
+		}
+		return base, p.checkSource()
+	}
 	if p.RGB != "" {
 		rgb, err := p.readRGB(ctx)
 		if err != nil {
@@ -162,18 +187,18 @@ func (p Photo) develop(ctx context.Context, c *Calibration, settings Settings, f
 	}
 	options, calErr := p.development(c, settings, final)
 	if calErr != nil {
-		return p.previewAfterFailure(ctx, final, calErr)
+		return p.previewAfterFailure(ctx, final || !downsample, calErr)
 	}
 	sensor, err := rawdecode.DecodeFile(ctx, p.Path, rawdecode.Options{MaxPixels: maxPixels})
 	if err != nil {
-		return p.previewAfterFailure(ctx, final, fmt.Errorf("decode %s: %w", p.Info.Detection.Format, err))
+		return p.previewAfterFailure(ctx, final || !downsample, fmt.Errorf("decode %s: %w", p.Info.Detection.Format, err))
 	}
 	if err := p.checkSource(); err != nil {
 		return Base{}, err
 	}
 	result, err := rawdevelop.DevelopDetailed(ctx, sensor, options)
 	if err != nil {
-		return p.previewAfterFailure(ctx, final, fmt.Errorf("develop RAW: %w", err))
+		return p.previewAfterFailure(ctx, final || !downsample, fmt.Errorf("develop RAW: %w", err))
 	}
 	base := Base{Image: result.Image, Size: result.Image.Bounds().Size(), Warnings: append(sensor.Info.Warnings, result.Warnings...)}
 	if result.Info.ClippedSensorSites > 0 {

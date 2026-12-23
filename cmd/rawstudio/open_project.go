@@ -78,10 +78,15 @@ func (s *shell) readDocument(ctx context.Context, req openRequest) (openedDocume
 		if err != nil {
 			return result, err
 		}
-		if req.calibration == "" && meta.NeedsCalibration(photo, result.calibration) {
-			result.calibration = meta.LocalCalibration(photo)
-		}
-		if req.calibration != "" {
+		if req.calibration == "" {
+			result.calibration = photo.CalibrationFor(result.calibration)
+			if meta.NeedsCalibration(photo, result.calibration) {
+				result.calibration = meta.LocalCalibration(photo)
+				if result.calibration == nil {
+					result.calibration = photo.DefaultCalibration()
+				}
+			}
+		} else {
 			result.calibration, err = studio.ReadCalibration(req.calibration)
 			if err != nil {
 				return result, err
@@ -93,10 +98,24 @@ func (s *shell) readDocument(ctx context.Context, req openRequest) (openedDocume
 			}
 			return result, errLocateCalibration
 		}
+		if meta.Project != nil && meta.Project.PCDSize != nil {
+			photo.PCDSize = *meta.Project.PCDSize
+		}
 	} else {
 		photo, err = studio.Open(ctx, req.path)
 		if err != nil {
 			return result, err
+		}
+		if req.calibration != "" {
+			result.calibration, err = studio.ReadCalibration(req.calibration)
+			if err != nil {
+				return result, err
+			}
+		} else {
+			result.calibration = photo.CalibrationFor(result.calibration)
+			if photo.RGB == "" && result.calibration == nil {
+				return result, errLocateCalibration
+			}
 		}
 	}
 	d, err := s.decode(ctx, photo, result.calibration)
@@ -107,9 +126,6 @@ func (s *shell) readDocument(ctx context.Context, req openRequest) (openedDocume
 	result.doc = d
 	if meta == nil {
 		return result, nil
-	}
-	if d.embedded {
-		return result, errors.New("a developed source is required to restore the project")
 	}
 	if meta.Project == nil {
 		result.notice = "Original opened. Older metadata contains no edit history."
