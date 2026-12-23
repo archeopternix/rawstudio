@@ -12,6 +12,7 @@ type Editor struct {
 	Crop           *image.Rectangle
 	Size           image.Point
 	Detect         func()
+	Analyze        func(string)
 	AutoStraighten func(func(float64))
 	Change         func(final bool)
 	Refresh        func()

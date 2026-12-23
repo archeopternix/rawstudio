@@ -4,9 +4,16 @@ import (
 	yui "github.com/archeopternix/goyui"
 	"github.com/archeopternix/rawstudio/filter/api"
 	"github.com/archeopternix/rawstudio/filter/api/controls"
+	exposure "github.com/archeopternix/rawstudio/filter/exposure/logic"
 	"github.com/archeopternix/rawstudio/filter/tone/logic"
 )
 
 type Panel struct{}
 
-func (Panel) Panel(e api.Editor) yui.Component { return controls.Panel(e, logic.Filter{}) }
+func (Panel) Panel(e api.Editor) yui.Component {
+	ev := exposure.Filter{}.Parameters()
+	tone := logic.Filter{}.Parameters()
+	items := append(controls.Fields(e, ev...), yui.Separator())
+	items = append(items, controls.Fields(e, tone...)...)
+	return controls.WithReset(e, append(ev, tone...), items)
+}

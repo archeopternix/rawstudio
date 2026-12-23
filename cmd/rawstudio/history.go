@@ -52,6 +52,12 @@ func describeEdit(edit studio.Settings) string {
 	var parts []string
 	for _, a := range edit.Filters {
 		label := strings.ReplaceAll(a.Type, "_", " ")
+		if a.Balance != nil {
+			label = fmt.Sprintf("%d K, tint %+d", a.Balance.Kelvin, a.Balance.Tint)
+		}
+		if a.Cast != nil {
+			label = fmt.Sprintf("RGB %+d / %+d / %+d", a.Cast[0], a.Cast[1], a.Cast[2])
+		}
 		if a.Amount != 0 {
 			label += fmt.Sprintf(" %+.2f", a.Amount)
 		}

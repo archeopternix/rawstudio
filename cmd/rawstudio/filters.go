@@ -7,7 +7,6 @@ import (
 	clarity "github.com/archeopternix/rawstudio/filter/clarity/gui"
 	color "github.com/archeopternix/rawstudio/filter/color/gui"
 	effects "github.com/archeopternix/rawstudio/filter/effects/gui"
-	exposure "github.com/archeopternix/rawstudio/filter/exposure/gui"
 	geometry "github.com/archeopternix/rawstudio/filter/geometry/gui"
 	hsl "github.com/archeopternix/rawstudio/filter/hsl/gui"
 	noise "github.com/archeopternix/rawstudio/filter/noise/gui"
@@ -24,7 +23,6 @@ var panels = []struct {
 	{"Crop", "Crop", geometry.CropPanel{}},
 	{"Rotate", "Rotation", geometry.RotationPanel{Left: symbol("Turn left"), Right: symbol("Turn right")}},
 	{"WB", "White Balance", whitebalance.Panel{}},
-	{"Exposure", "Exposure", exposure.Panel{}},
 	{"Tone", "Tone", tone.Panel{}},
 	{"Curve", "Tone Curve", tonecurve.Panel{}},
 	{"Color", "Color", color.Panel{}},

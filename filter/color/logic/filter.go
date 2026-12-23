@@ -5,6 +5,7 @@ import (
 	filters "github.com/archeopternix/go-photofilters"
 	"github.com/archeopternix/rawstudio/filter/api"
 	"image"
+	"math"
 )
 
 type Filter struct{}
@@ -33,7 +34,25 @@ func (Filter) Build(a api.Adjustment, frame image.Rectangle) (filters.Filter, er
 		cfg.Amount = a.Amount
 		return filters.NewVibrance(cfg)
 	case "color_cast":
-		return filters.NewColorCast()
+		if a.Cast == nil {
+			return filters.NewColorCast()
+		}
+		cfg := filters.DefaultColorCastConfig()
+		cfg.Mode, cfg.Blend = filters.Manual, 1
+		for i, value := range a.Cast {
+			cfg.Offsets[i] = float64(value) / 1000
+		}
+		return filters.NewColorCast(cfg)
 	}
 	return nil, fmt.Errorf("unknown Color operation %q", a.Type)
+}
+
+// Estimate returns signed linear-light offsets in thousandths.
+func Estimate(rgb [3]float64) [3]int {
+	y := .2126*rgb[0] + .7152*rgb[1] + .0722*rgb[2]
+	var result [3]int
+	for i, v := range rgb {
+		result[i] = max(-100, min(100, int(math.Round(1000*(y-v)))))
+	}
+	return result
 }

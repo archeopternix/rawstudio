@@ -29,7 +29,10 @@ func Fields(e api.Editor, params ...api.Parameter) []yui.Component {
 }
 func Panel(e api.Editor, l api.Logic) yui.Component {
 	params := l.Parameters()
-	items := Fields(e, params...)
+	return WithReset(e, params, Fields(e, params...))
+}
+
+func WithReset(e api.Editor, params []api.Parameter, items []yui.Component) yui.Component {
 	items = append(items, yui.Button("Reset").Secondary().Small().OnClick(func() {
 		for _, p := range params {
 			*e.Step(p.Default.Type) = p.Default
@@ -38,4 +41,21 @@ func Panel(e api.Editor, l api.Logic) yui.Component {
 		e.Change(true)
 	}))
 	return yui.Box(yui.BoxStyle{Align: yui.Stretch, Gap: 12}, items...)
+}
+
+// GradientSlider uses integer values for both the readout and the edit.
+// All manual moves, wheel events and resets share one update path.
+func GradientSlider(label, format string, value yui.Value[float32], lo, hi, step, reset float32, left, right uint32, change func(bool)) yui.Component {
+	display := yui.TextFunc(func() string { return fmt.Sprintf(format, int(value.Get())) }, yui.Observe(value)).Monospace()
+	update := func(v float32, final bool) {
+		n := lo + step*float32(math.Round(float64((v-lo)/step)))
+		value.Set(max(lo, min(hi, n)))
+		change(final)
+	}
+	slider := yui.SliderWithOptions(label, lo, hi, step, value, yui.SliderOptions{
+		Wheel: true, Reset: &reset, TrackHeight: 4,
+		Track:    []yui.TrackStop{{At: 0, Color: yui.RGB(left)}, {At: .5, Color: yui.RGB(0xaaaaaa)}, {At: 1, Color: yui.RGB(right)}},
+		OnChange: func(v float32) { update(v, false) }, OnEnd: func(v float32) { update(v, true) }, OnCancel: func(v float32) { update(v, true) },
+	})
+	return yui.Box(yui.BoxStyle{Align: yui.Stretch, Gap: 4}, yui.Box(yui.BoxStyle{Horizontal: true}, yui.Expanded(yui.Text(label).Helper()), display), slider)
 }

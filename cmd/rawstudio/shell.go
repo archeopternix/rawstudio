@@ -62,7 +62,7 @@ func runShell(parent context.Context, cal *studio.Calibration, memory uint64, in
 		return err
 	}
 	ctx, stop := context.WithCancel(parent)
-	s := &shell{app: app, ctx: ctx, calibration: cal, rawMemory: memory, filter: yui.NewValue("Exposure"),
+	s := &shell{app: app, ctx: ctx, calibration: cal, rawMemory: memory, filter: yui.NewValue("Tone"),
 		jobs: make(chan work, 1), done: make(chan struct{}), dirty: yui.NewValue(false), side: yui.NewValue(false), settings: studio.Defaults(),
 		first: yui.NewValue[image.Image](nil), second: yui.NewValue[image.Image](nil), output: yui.NewValue[image.Image](nil),
 		view: yui.NewValue(media.ViewportState{}), split: yui.NewValue(float32(.5)), comparing: yui.NewValue(true), loaded: yui.NewValue(false),
@@ -292,7 +292,7 @@ func (s *shell) parameterBody() yui.Component {
 }
 
 func (s *shell) editor() api.Editor {
-	return api.Editor{Steps: s.settings.Filters, Crop: &s.settings.Crop, Size: s.doc.size, Detect: s.detect, AutoStraighten: s.autoStraighten, Change: s.change, Refresh: s.updateControls}
+	return api.Editor{Steps: s.settings.Filters, Crop: &s.settings.Crop, Size: s.doc.size, Detect: s.detect, Analyze: s.analyzeColor, AutoStraighten: s.autoStraighten, Change: s.change, Refresh: s.updateControls}
 }
 
 func (s *shell) change(final bool) {

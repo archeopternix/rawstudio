@@ -23,6 +23,14 @@ Adjustments appear temporarily on a downscaled image. Choose **Apply** to commit
 
 In **Crop**, choose **Detect black borders** or drag the frame. Corners keep proportions, edge handles change one dimension, and dragging inside moves the frame. In **Rotation**, use the curved arrows for quarter turns or enter an angle from −180° to +180° and press Enter. The fine slider adjusts the angle by up to 5° in either direction. **Auto Straighten** estimates tilt from the last applied image. Review or refine the correction before choosing **Apply**. Autoscale trims empty corners for fine rotations.
 
+### White balance, tone and color
+
+- **White Balance** estimates temperature and tint from neutral midtones when you click **Auto White Balance**. Choose a lighting preset or adjust the sliders. The 2500–8500 K scale approximates a correction on developed RGB, with 5500 K and zero tint as the unchanged starting point.
+- **Tone** groups Exposure (−5 to +5 EV) with Contrast, Shadows, Highlights and Auto levels. Apply commits the group as one history entry.
+- **Color** includes **Correct Color Cast**. It sets the Cyan–Red, Magenta–Green and Yellow–Blue sliders independently of Saturation and Vibrance.
+
+Both automatic color tools use the last applied preview. If there are too few reliable neutral samples, the status bar reports this and preserves the controls. Refine the proposed values before applying. Export uses the same values.
+
 ### History
 
 Each successful **Apply** adds one step. Press **Ctrl+Z** to undo and **Ctrl+Shift+Z** or **Ctrl+Y** to redo. Click a history entry to restore that state directly. The newest entries appear first. The highlighted entry is current and dimmed entries are available to redo. Collapse the panel by clicking its header.

@@ -7,6 +7,14 @@ import (
 	"image"
 )
 
+// Balance is a relative correction on developed RGB, independent of RAW gains.
+type Balance struct {
+	Kelvin int `json:"kelvin"`
+	Tint   int `json:"tint"`
+}
+
+const NeutralKelvin = 5500
+
 type Adjustment struct {
 	Type    string  `json:"type"`
 	Enabled bool    `json:"enabled"`
@@ -15,6 +23,10 @@ type Adjustment struct {
 	Autoscale *bool `json:"autoscale,omitempty"`
 	// SwapAxes keeps a quarter turn expanded before fine rotation.
 	SwapAxes bool `json:"swap_axes,omitempty"`
+	// Nil preserves automatic estimation for older settings. Replace values
+	// atomically so published snapshots never share mutable slider state.
+	Balance *Balance `json:"balance,omitempty"`
+	Cast    *[3]int  `json:"cast,omitempty"`
 }
 type Parameter struct {
 	Default  Adjustment
@@ -24,6 +36,19 @@ type Parameter struct {
 }
 
 func (p Parameter) Valid(a Adjustment) bool {
+	if b := a.Balance; b != nil && (a.Type != "white_balance" || b.Kelvin < 2500 || b.Kelvin > 8500 || b.Tint < -100 || b.Tint > 100) {
+		return false
+	}
+	if a.Cast != nil {
+		if a.Type != "color_cast" {
+			return false
+		}
+		for _, v := range a.Cast {
+			if v < -100 || v > 100 {
+				return false
+			}
+		}
+	}
 	return a.Type == p.Default.Type && a.Amount >= p.Min && a.Amount <= p.Max && (a.Type == "rotate" || (a.Autoscale == nil && !a.SwapAxes))
 }
 
