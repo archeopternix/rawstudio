@@ -2,8 +2,8 @@ github.com/archeopternix/go-pcddecode v0.0.0-20261204161937-847a02fb1d61 h1:m1+8
 github.com/archeopternix/go-pcddecode v0.0.0-20261204161937-847a02fb1d61/go.mod h1:nZJCPPPE7M/e4VCXC2ME3C+TJNEz5o4XiK/zBzOxPRk=
 github.com/archeopternix/go-photofilters v0.0.0-20261210192908-b8e41b9f4922 h1:YxV5e12/sfZVo1tBrduxCzOQOzM++nFyjPcPQzaUz4M=
 github.com/archeopternix/go-photofilters v0.0.0-20261210192908-b8e41b9f4922/go.mod h1:BRNhVdepzBEBjWxJ7niOvT6P9NL+Dxzt0miEhYCQtXE=
-github.com/archeopternix/go-rawdecode v0.0.0-20261214101902-3ead195df611 h1:+YH9gBf93aMoUYQspMJjNGO/G93sQ9NRasXf8s/t+xQ=
-github.com/archeopternix/go-rawdecode v0.0.0-20261214101902-3ead195df611/go.mod h1:rbZkiK6T1yxmM2C/NJMBgWN/qNRIW8ps6Yej1gqP5rI=
+github.com/archeopternix/go-photofilters v0.0.1 h1:0n9lW+xRtxB68esMrnfP75whdRscrvNDbULkbQi17aU=
+github.com/archeopternix/go-photofilters v0.0.1/go.mod h1:BRNhVdepzBEBjWxJ7niOvT6P9NL+Dxzt0miEhYCQtXE=
 github.com/archeopternix/go-rawdecode v0.0.0-20261223174855-8a9ae1c78321 h1:HV+x7U34jSxbSL4uw2pwIvMieppuAWJShPILaW2Zigc=
 github.com/archeopternix/go-rawdecode v0.0.0-20261223174855-8a9ae1c78321/go.mod h1:rbZkiK6T1yxmM2C/NJMBgWN/qNRIW8ps6Yej1gqP5rI=
 github.com/archeopternix/go-rawdevelop v0.0.0-20261214220646-ab341d1905f9 h1:n94Xefla9sY+Cs95bnz/rDXvM9/zxwhBC5ZtsUbwhpM=

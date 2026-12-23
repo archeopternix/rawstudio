@@ -3,8 +3,9 @@ package api
 
 import (
 	"errors"
-	filters "github.com/archeopternix/go-photofilters"
 	"image"
+
+	filters "github.com/archeopternix/go-photofilters"
 )
 
 // Balance is a relative correction on developed RGB, independent of RAW gains.
@@ -13,7 +14,7 @@ type Balance struct {
 	Tint   int `json:"tint"`
 }
 
-const NeutralKelvin = 5500
+const NeutralKelvin = filters.NeutralKelvin
 
 type Adjustment struct {
 	Type    string  `json:"type"`

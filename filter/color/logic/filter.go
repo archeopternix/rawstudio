@@ -2,10 +2,11 @@ package logic
 
 import (
 	"fmt"
-	filters "github.com/archeopternix/go-photofilters"
-	"github.com/archeopternix/rawstudio/filter/api"
 	"image"
 	"math"
+
+	filters "github.com/archeopternix/go-photofilters"
+	"github.com/archeopternix/rawstudio/filter/api"
 )
 
 type Filter struct{}
@@ -49,17 +50,10 @@ func (Filter) Build(a api.Adjustment, frame image.Rectangle) (filters.Filter, er
 
 // Estimate returns signed linear-light offsets in thousandths.
 func Estimate(rgb [3]float64) [3]int {
-	y := .2126*rgb[0] + .7152*rgb[1] + .0722*rgb[2]
+	offsets := filters.EstimateColorCast(rgb)
 	var result [3]int
-	// Scale all channels together to preserve luminance. Bound the largest
-	// additive correction to avoid tinting shadows in bright scenes.
-	spread := max(math.Abs(y-rgb[0]), math.Abs(y-rgb[1]), math.Abs(y-rgb[2]))
-	if spread < .003 {
-		return result
-	}
-	gain := min(500., 16/spread)
-	for i, v := range rgb {
-		result[i] = int(math.Round(gain * (y - v)))
+	for i, v := range offsets {
+		result[i] = int(math.Round(1000 * v))
 	}
 	return result
 }

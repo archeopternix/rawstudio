@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"image"
-	"math"
 	"time"
 
 	geo "github.com/archeopternix/rawstudio/filter/geometry/logic"
@@ -129,15 +128,7 @@ func editedSize(size image.Point, edit studio.Settings) image.Point {
 		if a.Type != "rotate" || !a.Enabled {
 			continue
 		}
-		if a.SwapAxes {
-			size = image.Pt(size.Y, size.X)
-			a.Amount -= math.Copysign(90, a.Amount)
-		}
-		if a.Autoscale == nil && math.Abs(a.Amount) == 90 {
-			size = image.Pt(size.Y, size.X)
-		} else if a.Autoscale == nil || *a.Autoscale {
-			size = geo.Inscribed(image.Rectangle{Max: size}, a.Amount).Size()
-		}
+		size = geo.RotationSize(size, a)
 	}
 	return size
 }
