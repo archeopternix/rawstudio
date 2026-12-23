@@ -16,6 +16,29 @@ type Balance struct {
 
 const NeutralKelvin = filters.NeutralKelvin
 
+// Sharpen stores fractions and a radius in pixels. Publish a new value for
+// each change so a running preview keeps its own immutable settings.
+type Sharpen struct {
+	Manual        bool    `json:"manual"`
+	Amount        float64 `json:"amount"`
+	Radius        float64 `json:"radius"`
+	Threshold     float64 `json:"threshold"`
+	HaloLimit     float64 `json:"halo_limit"`
+	MinConfidence float64 `json:"min_confidence"`
+}
+
+func (s *Sharpen) Config() filters.SharpenConfig {
+	c := filters.DefaultSharpenConfig()
+	if s != nil {
+		if s.Manual {
+			c.Mode = filters.Manual
+		}
+		c.Amount, c.Radius, c.Threshold = s.Amount, s.Radius, s.Threshold
+		c.HaloLimit, c.MinConfidence = s.HaloLimit, s.MinConfidence
+	}
+	return c
+}
+
 type Adjustment struct {
 	Type    string  `json:"type"`
 	Enabled bool    `json:"enabled"`
@@ -28,6 +51,7 @@ type Adjustment struct {
 	// atomically so published snapshots never share mutable slider state.
 	Balance *Balance `json:"balance,omitempty"`
 	Cast    *[3]int  `json:"cast,omitempty"`
+	Sharpen *Sharpen `json:"sharpen,omitempty"`
 }
 type Parameter struct {
 	Default  Adjustment
@@ -37,6 +61,14 @@ type Parameter struct {
 }
 
 func (p Parameter) Valid(a Adjustment) bool {
+	if a.Sharpen != nil {
+		if a.Type != "sharpen" {
+			return false
+		}
+		if _, err := filters.NewSharpen(a.Sharpen.Config()); err != nil {
+			return false
+		}
+	}
 	if b := a.Balance; b != nil && (a.Type != "white_balance" || b.Kelvin < 2500 || b.Kelvin > 8500 || b.Tint < -100 || b.Tint > 100) {
 		return false
 	}

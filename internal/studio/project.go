@@ -277,7 +277,7 @@ func ReadExportPreset(path string) (ExportOptions, error) {
 		Version int           `json:"schema_version"`
 		Export  ExportOptions `json:"export"`
 	}
-	preset.Export.Quality = 92
+	preset.Export = DefaultExportOptions()
 	if err := decodeYAML(data, &preset); err != nil {
 		return ExportOptions{}, err
 	}

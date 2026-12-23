@@ -172,9 +172,9 @@ func (s *shell) loadDocument(req openRequest) {
 func (s *shell) render() {
 	d := s.doc
 	settings, _ := previewSettings(s.settings, s.cropping)
-	s.calculate("Previewing "+s.filter.Get()+"…", func(ctx context.Context) func() {
+	run := func(ctx context.Context) func() {
 		r := &d.view
-		back, err := r.frame(ctx, d.size, settings)
+		back, warning, err := r.frame(ctx, d.size, settings)
 		var before, aligned *image.RGBA
 		if err == nil {
 			before = splitReference(r.neutral, back)
@@ -190,22 +190,42 @@ func (s *shell) render() {
 			}
 			s.previewed = true
 			s.swapPreview(before, aligned, back)
+			if warning != "" {
+				s.message.Set(warning)
+			}
 			s.publish()
 		}
-	})
+	}
+	if s.dragging {
+		// Drag updates supersede each other without opening a blocking overlay.
+		s.submit(run)
+		return
+	}
+	s.calculate("Previewing "+s.filter.Get()+"…", run)
 }
 
 func process(ctx context.Context, base studio.Base, settings studio.Settings) (*image.RGBA, error) {
-	img, _, err := studio.Render(ctx, base, settings)
+	out, _, err := processPreview(ctx, base, settings)
+	return out, err
+}
+
+func processPreview(ctx context.Context, base studio.Base, settings studio.Settings) (*image.RGBA, string, error) {
+	img, diagnostics, err := studio.Render(ctx, base, settings)
 	if err != nil {
-		return nil, err
+		return nil, "", err
+	}
+	var warning string
+	for _, step := range diagnostics {
+		if step.Filter == "Sharpen" && len(step.Warnings) > 0 {
+			warning = "Sharpen preview: " + step.Warnings[0]
+		}
 	}
 	if rgba, ok := img.(*image.RGBA); ok {
-		return rgba, nil
+		return rgba, warning, nil
 	}
 	dst := image.NewRGBA(image.Rectangle{Max: img.Bounds().Size()})
 	draw.Draw(dst, dst.Bounds(), img, img.Bounds().Min, draw.Src)
-	return dst, ctx.Err()
+	return dst, warning, ctx.Err()
 }
 
 // Snapshot only active operations. The split layer follows spatial changes,
@@ -232,10 +252,10 @@ func previewSettings(source studio.Settings, editing bool) (studio.Settings, stu
 	return enhanced, aligned
 }
 
-func (r *resolution) frame(ctx context.Context, size image.Point, settings studio.Settings) (*image.RGBA, error) {
+func (r *resolution) frame(ctx context.Context, size image.Point, settings studio.Settings) (*image.RGBA, string, error) {
 	if len(settings.Filters) == 1 && settings.Filters[0].Type == "exposure" && settings.Crop.Empty() {
 		dst := image.NewRGBA(r.neutral.Bounds())
-		return dst, r.proxy.Render(ctx, dst, float32(settings.Filters[0].Amount))
+		return dst, "", r.proxy.Render(ctx, dst, float32(settings.Filters[0].Amount))
 	}
-	return process(ctx, studio.Base{Image: r.neutral, Size: size}, settings)
+	return processPreview(ctx, studio.Base{Image: r.neutral, Size: size}, settings)
 }

@@ -19,7 +19,7 @@ Run `.\rawstudio.exe` with an optional image path. Use Ctrl+O or drop a file to 
 
 **Side by side** and **Split** compare the last applied image (**BEFORE**) with the active adjustment (**ENHANCED**). Use **Show original image** to switch the reference to the source. Split keeps applied geometry aligned. Outside a filter the reference defaults to the original. Hold backslash for the original alone. Drag the divider or double-click to center it. Scroll to zoom, drag to pan, use Ctrl+0 to fit or Ctrl+1 for a native-resolution inspection.
 
-The desktop sidebar contains Crop, Rotation, White Balance, Tone, Tone Curve and Color.
+The desktop sidebar contains Crop, Rotation, White Balance, Tone, Tone Curve, Color and Sharpen.
 
 Adjustments use a cached image sized to the canvas. Slider values update during a drag and the preview recalculates on release. The status bar shows each calculation. After 150 ms a spinner appears and input pauses until the calculation finishes. Choose **Apply** to commit the current filter and start the next edit. **Reset** clears the current adjustment. Switching panels or entering Export discards uncommitted changes.
 
@@ -33,6 +33,12 @@ In **Crop**, choose **Detect black borders** or drag the frame. Corners keep pro
 
 Both automatic color tools use the last applied preview. If there are too few reliable neutral samples, the status bar reports this and preserves the controls. Refine the proposed values before applying. Export uses the same values.
 
+### Sharpen
+
+Sharpen starts off. Move a slider or choose a [sharpening preset](filter/sharpening/README.md). **Auto** checks noise and detail and reports skipped previews in the status bar. Moving any slider selects **Custom** and keeps the other values. Set Amount to zero to disable sharpening. Sharpen previews update during a drag whenever the worker finishes a frame. Use **Bypass** to compare, **Apply** to commit or **Cancel** to leave without changing the image.
+
+For output sharpening, apply Sharpen last. Both desktop and CLI exports then resize before sharpening. Earlier sharpening stays in its recorded position. Radius is measured in pixels of the image being processed, so preview and export can differ in apparent detail and Auto decisions. Check the exported image at 1:1 when evaluating film grain and fine edges.
+
 ### History
 
 Each successful **Apply** adds one step. Press **Ctrl+Z** to undo and **Ctrl+Shift+Z** or **Ctrl+Y** to redo. Click a history entry to restore that state directly. The newest entries appear first. The highlighted entry is current and dimmed entries are available to redo. Collapse the panel by clicking its header.
@@ -43,7 +49,7 @@ History details show up to 30 characters. Hover for the complete text. **Back to
 
 Open **Export** with **Ctrl+E**. The preview and output include applied edits through the current history position. Opening Export discards temporary filter adjustments. **Back** returns to the editor and keeps export settings for this image.
 
-- The default is **16-bit PNG**. You can also choose **JPEG** (quality 1–100, default 90). Both use sRGB.
+- New exports default to **JPEG** at quality **93** with **Limit long edge** off. You can also choose **16-bit PNG**. Both use sRGB.
 - Leave **Limit long edge** off for full resolution. Enabling it reduces larger images without enlarging smaller ones.
 - The first desktop export starts in the source folder. The folder picker remembers your last selection across images until the application exits. Choose an existing writable directory. The default `_edited` suffix keeps the original filename distinct. Review the resolved filename and dimensions before exporting.
 - **Save editable project metadata** defaults to off. Enable it to save a `.metadata.json` companion with local paths, source identity, camera details and edit history. With it off, export writes only the image with its sRGB color information.
@@ -67,7 +73,7 @@ The same executable can export several files without opening a window. With no s
 
 ```powershell
 .\rawstudio.exe -export -calibration .\lx15-calibration.json -out .\Export .\P1000124.RW2
-.\rawstudio.exe -export -jpeg -quality 92 -max-edge 2000 -private .\scan.png
+.\rawstudio.exe -export -jpeg=false -max-edge 2000 -private .\scan.png
 .\rawstudio.exe -export -project .\Edits -export-preset .\web.yaml .\scan.png
 ```
 
@@ -99,7 +105,7 @@ export:
   private: true
 ```
 
-The CLI also defaults to PNG without a metadata companion. Use `-private=false` to include source metadata.
+The CLI defaults to native-resolution JPEG at quality 93 without a metadata companion. Use `-jpeg=false` for 16-bit PNG and `-private=false` to include source metadata.
 
 ## RAW calibration and input support
 

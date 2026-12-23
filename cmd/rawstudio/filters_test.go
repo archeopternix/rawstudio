@@ -39,6 +39,19 @@ func TestFilterPanels(t *testing.T) {
 		}
 	}
 }
+func TestGammaCompatibility(t *testing.T) {
+	for _, gamma := range []float64{.2, .4, 1, 1.4, 5} {
+		settings := studio.Settings{Filters: []studio.Adjustment{{Type: "gamma", Amount: gamma, Enabled: true}}}
+		if err := settings.Validate(); err != nil {
+			t.Fatal(gamma, err)
+		}
+		active, _ := previewSettings(settings, false)
+		if (len(active.Filters) == 0) != (gamma == 1) {
+			t.Fatal(gamma, active)
+		}
+	}
+}
+
 func TestPreviewModes(t *testing.T) {
 	src := image.NewRGBA(image.Rect(0, 0, 200, 100))
 	s := shell{doc: &document{}, original: src, first: yui.NewValue[image.Image](src), second: yui.NewValue[image.Image](nil), view: yui.NewValue(media.ViewportState{}), split: yui.NewValue(float32(.5)), comparing: yui.NewValue(false), side: yui.NewValue(false)}
@@ -48,6 +61,25 @@ func TestPreviewModes(t *testing.T) {
 		if _, err := s.viewer().Build(); err != nil {
 			t.Fatal(mode, err)
 		}
+	}
+}
+
+func TestLegacySharpenPreview(t *testing.T) {
+	var edit studio.Adjustment
+	if err := json.Unmarshal([]byte(`{"type":"sharpen","enabled":true}`), &edit); err != nil {
+		t.Fatal(err)
+	}
+	src := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	for i := 3; i < len(src.Pix); i += 4 {
+		src.Pix[i] = 255
+	}
+	settings, aligned := previewSettings(studio.Settings{Filters: []studio.Adjustment{edit}}, false)
+	if len(settings.Filters) != 1 || len(aligned.Filters) != 0 {
+		t.Fatal(settings, aligned)
+	}
+	out, warning, err := processPreview(t.Context(), studio.Base{Image: src, Size: src.Bounds().Size()}, settings)
+	if err != nil || warning == "" || out.RGBAAt(5, 5) != src.RGBAAt(5, 5) {
+		t.Fatal(err, warning)
 	}
 }
 func TestRotationCompatibility(t *testing.T) {

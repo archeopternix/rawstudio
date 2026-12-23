@@ -27,6 +27,12 @@ type ExportOptions struct {
 	Private   bool   `json:"private,omitempty"`
 }
 
+// DefaultExportOptions applies to new exports. Saved projects retain their
+// original encoding, including legacy PNG projects with no JPEG field.
+func DefaultExportOptions() ExportOptions {
+	return ExportOptions{JPEG: true, Quality: 93}
+}
+
 func (options ExportOptions) validate() error {
 	if options.JPEG && (options.Quality < 1 || options.Quality > 100) {
 		return errors.New("JPEG quality must be between 1 and 100")
@@ -124,9 +130,9 @@ func (p Photo) ExportHistory(ctx context.Context, c *Calibration, edits []Settin
 func (o ExportOptions) Destination(source string) (string, error) { return o.target(source) }
 
 func Replay(ctx context.Context, base Base, edits []Settings) (image.Image, error) {
-	return replay(ctx, base, edits, nil)
+	return replay(ctx, base, edits, nil, 0)
 }
-func replay(ctx context.Context, base Base, edits []Settings, progress func(string, float64)) (image.Image, error) {
+func replay(ctx context.Context, base Base, edits []Settings, progress func(string, float64), maxEdge int) (image.Image, error) {
 	for i, edit := range edits {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -134,7 +140,13 @@ func replay(ctx context.Context, base Base, edits []Settings, progress func(stri
 		if progress != nil {
 			progress(fmt.Sprintf("Applying edit %d of %d", i+1, len(edits)), .2+.4*float64(i)/float64(len(edits)))
 		}
-		out, _, err := Render(ctx, base, edit)
+		// Earlier sharpening is part of the recorded history. Only a final
+		// sharpen should work at the requested output resolution.
+		edge := 0
+		if i == len(edits)-1 && edit.endsWithSharpen() {
+			edge = maxEdge
+		}
+		out, _, err := render(ctx, base, edit, edge)
 		if err != nil {
 			return nil, err
 		}
@@ -167,7 +179,7 @@ func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, ed
 	}
 	var img image.Image
 	if progress != nil {
-		img, err = replay(ctx, base, edits, progress)
+		img, err = replay(ctx, base, edits, progress, options.MaxEdge)
 		if err != nil {
 			return "", err
 		}

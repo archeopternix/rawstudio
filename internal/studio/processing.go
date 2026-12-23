@@ -311,6 +311,16 @@ func FrameCrop(base Base, steps []filters.Diagnostics) image.Rectangle {
 	return image.Rectangle{}
 }
 
+func (s Settings) endsWithSharpen() bool {
+	for i := len(s.Filters) - 1; i >= 0; i-- {
+		a := s.Filters[i]
+		if a.Enabled && a.Type != "black_frame" && a.Type != "vignette" {
+			return a.Type == "sharpen"
+		}
+	}
+	return false
+}
+
 func render(ctx context.Context, base Base, settings Settings, maxEdge int) (image.Image, []filters.Diagnostics, error) {
 	if err := settings.Validate(); err != nil {
 		return nil, nil, err
@@ -370,7 +380,7 @@ func render(ctx context.Context, base Base, settings Settings, maxEdge int) (ima
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", step.Type, err)
 		}
-		if step.Type == "sharpen" && maxEdge > 0 {
+		if step.Type == "sharpen" && maxEdge > 0 && settings.endsWithSharpen() {
 			steps = append(steps, resizeFilter(maxEdge))
 			maxEdge = 0
 		}

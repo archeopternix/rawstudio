@@ -57,6 +57,14 @@ func describeEdit(edit studio.Settings) string {
 		if a.Cast != nil {
 			label = fmt.Sprintf("RGB %+d / %+d / %+d", a.Cast[0], a.Cast[1], a.Cast[2])
 		}
+		if a.Type == "sharpen" {
+			mode := "Auto"
+			if a.Sharpen != nil && a.Sharpen.Manual {
+				mode = "Custom"
+			}
+			c := a.Sharpen.Config()
+			label = fmt.Sprintf("%s %.0f%%, %.2f px", mode, c.Amount*100, c.Radius)
+		}
 		if a.Amount != 0 {
 			label += fmt.Sprintf(" %+.2f", a.Amount)
 		}

@@ -313,6 +313,11 @@ func (s *shell) parameterBody() yui.Component {
 	for _, p := range panels {
 		if p.name == s.filter.Get() {
 			panel := p.gui.Panel(s.editor())
+			if p.name == "Sharpen" {
+				return yui.Box(yui.BoxStyle{Gap: 12, Align: yui.Stretch}, panel,
+					yui.Button("Apply").Primary().OnClick(s.apply),
+					yui.Button("Cancel").Secondary().OnClick(func() { s.filter.Set("") }))
+			}
 			return yui.Box(yui.BoxStyle{Gap: 12, Align: yui.Stretch}, panel, yui.Button("Apply").Primary().OnClick(s.apply))
 		}
 	}
@@ -328,7 +333,7 @@ func (s *shell) change(final bool) {
 	s.previewed = false
 	s.dragging = !final
 	s.invalidate()
-	if !final || s.loading || s.doc == nil {
+	if (!final && s.filter.Get() != "Sharpen") || s.loading || s.doc == nil {
 		return
 	}
 	s.leaveInspection()

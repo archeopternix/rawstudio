@@ -16,6 +16,25 @@ import (
 	"github.com/gogpu/ui/geometry"
 )
 
+func TestExportDefaults(t *testing.T) {
+	s := shell{doc: &document{}, exportFolder: t.TempDir()}
+	f := s.newExportForm()
+	o, err := f.options()
+	if err != nil || !o.JPEG || o.Quality != 93 || o.MaxEdge != 0 || f.resize.Get() {
+		t.Fatal(o, err)
+	}
+	f.resize.Set(true)
+	o, err = f.options()
+	if err != nil || o.MaxEdge != 2048 {
+		t.Fatal(o, err)
+	}
+	s.doc.exportOptions = &studio.ExportOptions{JPEG: false, Quality: 81, MaxEdge: 1250}
+	o, err = s.newExportForm().options()
+	if err != nil || o.JPEG || o.Quality != 81 || o.MaxEdge != 1250 {
+		t.Fatal(o, err)
+	}
+}
+
 func TestExportQueueAcrossDocuments(t *testing.T) {
 	dir := t.TempDir()
 	source := filepath.Join(dir, "input.png")

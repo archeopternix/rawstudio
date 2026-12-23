@@ -34,9 +34,13 @@ func (s *shell) newExportForm() *exportForm {
 	if info, err := os.Stat(folder); err != nil || !info.IsDir() {
 		folder = filepath.Dir(s.doc.photo.Path)
 	}
-	defaults := studio.ExportOptions{Private: true, Quality: 90, Suffix: "_edited"}
+	defaults := studio.DefaultExportOptions()
+	defaults.Private, defaults.Suffix = true, "_edited"
 	if s.doc.exportOptions != nil {
 		defaults = *s.doc.exportOptions
+		if defaults.Quality == 0 {
+			defaults.Quality = studio.DefaultExportOptions().Quality
+		}
 	}
 	codec, edge := 0, 2048
 	if !defaults.JPEG {

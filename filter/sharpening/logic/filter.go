@@ -17,7 +17,7 @@ func (Filter) Parameters() []api.Parameter {
 func (Filter) Build(a api.Adjustment, frame image.Rectangle) (filters.Filter, error) {
 	switch a.Type {
 	case "sharpen":
-		return filters.NewSharpen()
+		return filters.NewSharpen(a.Sharpen.Config())
 	}
 	return nil, fmt.Errorf("unknown Sharpening operation %q", a.Type)
 }
