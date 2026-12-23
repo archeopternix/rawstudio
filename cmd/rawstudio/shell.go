@@ -39,8 +39,9 @@ type shell struct {
 	split                      yui.Value[float32]
 	comparing, loaded          yui.Value[bool]
 	settings                   studio.Settings
-	history                    []studio.Settings
-	names                      []string
+	history                    editHistory
+	canUndo, canRedo           yui.Value[bool]
+	export                     *exportForm
 	busy                       bool
 	refreshHistory             func()
 	revision                   uint64
@@ -107,7 +108,7 @@ func runShell(parent context.Context, cal *studio.Calibration, memory uint64, in
 
 func (s *shell) route() {
 	var next yui.Component
-	if s.busy || s.loading || s.confirming {
+	if s.busy || s.loading || s.confirming || s.writing() {
 		return
 	}
 	if !s.exporting {
@@ -117,6 +118,10 @@ func (s *shell) route() {
 		s.cropping = s.filter.Get() == "Crop" && s.doc != nil && !s.doc.embedded
 	}
 	if s.exporting {
+		if f := s.export; f != nil && f.timer != nil {
+			f.timer.Stop()
+			f.revision++
+		}
 		next = s.develop()
 	} else {
 		next = s.exportPage()
@@ -148,22 +153,28 @@ func viewport(message string) yui.Component {
 func (s *shell) develop() yui.Component {
 	s.canvas = yui.NewRegion(s.viewer())
 	history := yui.NewRegion(nil)
+	s.canUndo, s.canRedo = yui.NewValue(false), yui.NewValue(false)
 	var refresh func()
 	refresh = func() {
+		h := &s.history
+		s.canUndo.Set(h.cursor > 0)
+		s.canRedo.Set(h.cursor < len(h.entries))
 		height, arrow := theme.History, "Down"
 		if s.collapsed {
 			height, arrow = theme.Header, "Right"
 		}
-		items := []yui.Component{yui.Button(fmt.Sprintf("Applied filters     %d", len(s.names))).Icon(symbol(arrow)).TextOnly().Style(yui.ButtonStyle{IconSize: 14, Gap: 8, Height: theme.Header, LabelSize: 12, Bold: true}).OnClick(func() { s.collapsed = !s.collapsed; refresh() })}
+		items := []yui.Component{yui.Button(fmt.Sprintf("History   %d / %d", max(0, h.cursor), len(h.entries))).Icon(symbol(arrow)).TextOnly().Style(yui.ButtonStyle{IconSize: 14, Gap: 8, Height: theme.Header, LabelSize: 12, Bold: true}).OnClick(func() { s.collapsed = !s.collapsed; refresh() })}
+		if s.doc != nil && !s.doc.embedded {
+			items[0] = yui.Box(yui.BoxStyle{Horizontal: true, Height: theme.Header}, yui.Expanded(items[0]), yui.Button("Back to original").Small().TextOnly().OnClick(func() {
+				if len(h.baseline) > 0 {
+					s.jump(-1)
+				} else {
+					s.jump(0)
+				}
+			}))
+		}
 		if !s.collapsed {
-			rows := []yui.Component{}
-			for i, name := range s.names {
-				rows = append(rows, yui.Text(fmt.Sprintf("%d. %s", i+1, name)))
-			}
-			if len(rows) == 0 {
-				rows = append(rows, yui.Text("No edits yet").Muted())
-			}
-			items = append(items, yui.Expanded(yui.Scroll().Padding(12).Children(rows...)))
+			items = append(items, yui.Expanded(yui.Scroll().Padding(4).Children(s.historyRows()...)))
 		}
 		if err := history.Replace(yui.Box(yui.BoxStyle{Height: height, Align: yui.Stretch}, items...)); err != nil {
 			log.Print(err)
@@ -201,6 +212,10 @@ func (s *shell) actions() yui.Component {
 						s.open(s.doc.photo.Path)
 					}
 				})
+			case "Undo":
+				b.EnabledWhen(s.canUndo).OnClick(s.undo)
+			case "Redo":
+				b.EnabledWhen(s.canRedo).OnClick(s.redo)
 			case "Fit":
 				b.EnabledWhen(s.loaded).OnClick(s.fit)
 			case "1:1":
@@ -338,7 +353,7 @@ func (s *shell) autoStraighten(set func(float64)) {
 func (s *shell) detect() {
 	s.stopTimers()
 	d := s.doc
-	edits := s.history
+	edits := s.history.active()
 	s.message.Set("Detecting borders…")
 	s.submit(func(ctx context.Context) func() {
 		pixels, err := studio.Replay(ctx, d.source, edits)
@@ -376,12 +391,4 @@ func (s *shell) exportPreview() yui.Component {
 		preview = yui.Box(yui.BoxStyle{Surface: yui.AccentTint, PaddingX: viewInset, PaddingY: viewInset, Align: yui.Stretch}, yui.Expanded(content))
 	}
 	return preview
-}
-
-func (s *shell) exportPage() yui.Component {
-	s.canvas = yui.NewRegion(s.exportPreview())
-	options := yui.Box(yui.BoxStyle{Width: theme.Rail + theme.Panel, PaddingX: 16, PaddingY: 16, Gap: 16, Align: yui.Stretch},
-		yui.Text("Export settings").Bold().Size(13), yui.Separator(), yui.Text("16-bit PNG · Full resolution").Muted(), yui.Text("Export folder beside the source").Muted(), yui.Button("Export image").Disabled(s.doc == nil || s.doc.embedded).OnClick(s.exportImage))
-	return yui.Box(yui.BoxStyle{Align: yui.Stretch}, bar(yui.Button("Back").OnClick(s.route), yui.Text("Export").Bold()),
-		yui.Expanded(yui.Box(yui.BoxStyle{Horizontal: true}, yui.Expanded(s.canvas), options)), s.status())
 }

@@ -1,0 +1,239 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"image"
+	"strings"
+	"time"
+
+	yui "github.com/archeopternix/goyui"
+	"github.com/archeopternix/rawstudio/internal/preview"
+	"github.com/archeopternix/rawstudio/internal/studio"
+)
+
+const historyLimit = 500
+
+type historyEntry struct {
+	name, summary, stamp string
+	edit                 studio.Settings
+}
+type frameState struct {
+	output, aligned *image.RGBA
+	size            image.Point
+}
+type checkpoint struct {
+	index int
+	frameState
+}
+type editHistory struct {
+	baseline []studio.Settings
+	entries  []historyEntry
+	cursor   int // number of active entries, -1 means original before a rolled baseline
+	cache    []checkpoint
+}
+
+func (h *editHistory) active() []studio.Settings {
+	if h.cursor < 0 {
+		return nil
+	}
+	edits := make([]studio.Settings, 0, len(h.baseline)+h.cursor)
+	edits = append(edits, h.baseline...)
+	for _, e := range h.entries[:h.cursor] {
+		edits = append(edits, e.edit)
+	}
+	return edits
+}
+
+func describeEdit(edit studio.Settings) string {
+	if !edit.Crop.Empty() {
+		return fmt.Sprintf("%d × %d", edit.Crop.Dx(), edit.Crop.Dy())
+	}
+	var parts []string
+	for _, a := range edit.Filters {
+		label := strings.ReplaceAll(a.Type, "_", " ")
+		if a.Amount != 0 {
+			label += fmt.Sprintf(" %+.2f", a.Amount)
+		}
+		parts = append(parts, label)
+	}
+	return strings.Join(parts, ", ")
+}
+func (h *editHistory) append(name string, edit studio.Settings) bool {
+	if h.cursor < 0 {
+		*h = editHistory{}
+	}
+	h.entries = append(h.entries[:h.cursor], historyEntry{name, describeEdit(edit), time.Now().Format("15:04:05"), edit})
+	h.cursor++
+	overflow := h.cursor > historyLimit
+	if overflow {
+		h.baseline = append(h.baseline, h.entries[0].edit)
+		h.entries = h.entries[1:]
+		h.cursor--
+	}
+	kept := h.cache[:0]
+	for _, c := range h.cache {
+		if overflow {
+			c.index--
+		}
+		if c.index >= 0 && c.index < h.cursor {
+			kept = append(kept, c)
+		}
+	}
+	clear(h.cache[len(kept):])
+	h.cache = kept
+	return overflow && len(h.baseline) == 1
+}
+
+// Cache immutable RGBA frames only. Rebuild linear and draft buffers once
+// at the destination, never for intermediate edits.
+func (h *editHistory) remember(f frameState) {
+	if h.cursor < 0 || h.cursor == 0 && len(h.baseline) == 0 {
+		return
+	}
+	budget := 64 << 20
+	next := []checkpoint{}
+	for _, c := range append([]checkpoint{{h.cursor, f}}, h.cache...) {
+		if len(next) > 0 && c.index == h.cursor {
+			continue
+		}
+		bytes := len(c.output.Pix)
+		if c.output != c.aligned {
+			bytes += len(c.aligned.Pix)
+		}
+		if bytes <= budget {
+			next = append(next, c)
+			budget -= bytes
+		}
+	}
+	h.cache = next
+}
+
+func (f frameState) apply(ctx context.Context, edit studio.Settings) (frameState, error) {
+	base := studio.Base{Image: f.output, Size: f.size}
+	out, err := process(ctx, base, edit)
+	if err != nil {
+		return f, err
+	}
+	_, spatial := previewSettings(edit, false)
+	if !spatial.Crop.Empty() || len(spatial.Filters) > 0 {
+		if f.aligned == f.output && len(spatial.Filters) == len(edit.Filters) {
+			f.aligned = out
+		} else {
+			base.Image = f.aligned
+			f.aligned, err = process(ctx, base, spatial)
+			if err != nil {
+				return f, err
+			}
+		}
+	}
+	f.output = out
+	f.size = editedSize(f.size, edit)
+	return f, nil
+}
+
+func (h *editHistory) restore(ctx context.Context, d *document, target int) (frameState, error) {
+	f := frameState{d.pristine, d.pristine, d.source.Image.Bounds().Size()}
+	if target < 0 {
+		return f, nil
+	}
+	start := -1
+	for _, c := range h.cache {
+		if c.index <= target && c.index > start {
+			f, start = c.frameState, c.index
+		}
+	}
+	var err error
+	if start < 0 {
+		for _, edit := range h.baseline {
+			if f, err = f.apply(ctx, edit); err != nil {
+				return f, err
+			}
+		}
+		start = 0
+	}
+	for _, e := range h.entries[start:target] {
+		if f, err = f.apply(ctx, e.edit); err != nil {
+			return f, err
+		}
+	}
+	return f, nil
+}
+
+func (s *shell) commitFrame(ctx context.Context, f frameState, commit func() string) (func(), error) {
+	linear, err := preview.Linearize(ctx, f.output)
+	if err != nil {
+		return nil, err
+	}
+	var draft resolution
+	if err = draft.prepare(ctx, linear, preview.DraftEdge); err != nil {
+		return nil, err
+	}
+	return func() {
+		d := s.doc
+		d.view = resolution{neutral: f.output, proxy: linear}
+		d.draft, d.aligned, d.size = draft, f.aligned, f.size
+		msg := commit()
+		s.history.remember(f)
+		s.settings = studio.Defaults()
+		s.dirty.Set(s.history.cursor > 0 || s.history.cursor == 0 && len(s.history.baseline) > 0)
+		s.bypass, s.cropping = false, false
+		s.filter.Set("")
+		s.swapPreview(d.pristine, f.aligned, f.output)
+		s.message.Set(msg)
+	}, nil
+}
+
+func (s *shell) jump(target int) {
+	h := &s.history
+	if s.busy || s.loading || s.confirming || s.exporting || s.doc == nil || s.doc.embedded || target == h.cursor || target > len(h.entries) || target < 0 && (target != -1 || len(h.baseline) == 0) {
+		return
+	}
+	s.runBusy("Restoring history", func(ctx context.Context) (func(), error) {
+		f, err := h.restore(ctx, s.doc, target)
+		if err != nil {
+			return nil, err
+		}
+		return s.commitFrame(ctx, f, func() string { h.cursor = target; return "History restored" })
+	})
+}
+func (s *shell) undo() {
+	if s.history.cursor > 0 {
+		s.jump(s.history.cursor - 1)
+	}
+}
+func (s *shell) redo() { s.jump(s.history.cursor + 1) }
+
+func (s *shell) historyRows() []yui.Component {
+	h := &s.history
+	if s.doc == nil || s.doc.embedded {
+		return []yui.Component{yui.Text("No edits yet").Muted()}
+	}
+	rows := []yui.Component{}
+	row := func(index int, label string) {
+		jump := func() { s.jump(index) }
+		if index > h.cursor {
+			future := yui.Text(label).Muted().Size(12).MiddleEllipsis().OnActivate(jump)
+			rows = append(rows, yui.Box(yui.BoxStyle{Height: 26, PaddingX: 8, PaddingY: 4, Align: yui.Stretch}, yui.Tooltip(future, label, yui.TooltipOptions{})))
+			return
+		}
+		b := yui.Button(label).Small().OnClick(jump)
+		if index == h.cursor {
+			b.Primary()
+		} else {
+			b.Secondary()
+		}
+		rows = append(rows, yui.Tooltip(b, label, yui.TooltipOptions{}))
+	}
+	for i := len(h.entries) - 1; i >= 0; i-- {
+		e := h.entries[i]
+		row(i+1, fmt.Sprintf("%d   %s   %s   %s", len(h.baseline)+i+1, e.stamp, e.name, e.summary))
+	}
+	if len(h.baseline) > 0 {
+		row(0, "Earlier edits")
+		row(-1, "Original")
+	} else {
+		row(0, "Original")
+	}
+	return rows
+}

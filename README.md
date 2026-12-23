@@ -23,7 +23,23 @@ Adjustments appear temporarily on a downscaled image. Choose **Apply** to commit
 
 In **Crop**, choose **Detect black borders** or drag the frame. Corners keep proportions, edge handles change one dimension, and dragging inside moves the frame. In **Rotation**, use the curved arrows for quarter turns or enter an angle from −180° to +180° and press Enter. The fine slider adjusts the angle by up to 5° in either direction. **Auto Straighten** estimates tilt from the last applied image. Review or refine the correction before choosing **Apply**. Autoscale trims empty corners for fine rotations.
 
-Each [filter module](filter/) separates GoYUI controls from processing logic through [shared interfaces](filter/api/). Desktop history stays in memory. **Export image** replays applied filters in order at full resolution and writes a 16-bit PNG and metadata to the Export folder beside the source. Existing files are protected.
+### History
+
+Each successful **Apply** adds one step. Press **Ctrl+Z** to undo and **Ctrl+Shift+Z** or **Ctrl+Y** to redo. Click a history entry to restore that state directly. The newest entries appear first. The highlighted entry is current and dimmed entries are available to redo. Collapse the panel by clicking its header.
+
+**Back to original** restores the loaded image. You can still redo edits until you apply a new filter. Applying a filter from an earlier position replaces the redo branch. The panel retains the latest 500 steps individually and groups older edits into **Earlier edits**. History lives in memory and closes with the document.
+
+### Desktop export
+
+Open **Export** with **Ctrl+E**. The preview and output include applied edits through the current history position. Opening Export discards temporary filter adjustments. **Back** returns to the editor and keeps export settings for this image.
+
+- Choose **JPEG** (quality 1–100, default 90) or **16-bit PNG**. Both use sRGB.
+- Leave **Limit long edge** off for full resolution. Enabling it reduces larger images without enlarging smaller ones.
+- Choose an existing writable folder or use the default **Export** folder beside the source. Add a filename suffix to avoid collisions. The resolved filename and dimensions appear before export.
+- **Include source metadata** controls source details in the accompanying `.metadata.json` file. Turning it off retains technical output information.
+- Choose **Export image** to begin. **Cancel** or **Esc** requests cancellation. After success, choose **Open folder** or **Export again**. Existing images and metadata files are protected from replacement.
+
+Export writes a rendered copy. It does not save the editable history.
 
 ## Command-line export
 
@@ -92,7 +108,7 @@ This example describes the pinned decoder's LX15 reference capture. Use the valu
 | Other RAW files | Content recognition and metadata where supported by the decoder |
 | JPEG, PNG | Direct editing for standard sRGB inputs. Untagged RGB is assumed to be sRGB. Convert ICC-tagged images and apply any RGB EXIF rotation before opening. |
 
-One worker runs previews and exports. The app accepts at most 25 megapixels and 128 MiB per source. Developed fast previews use a 64 MiB least-recently-used cache. `-raw-memory-mib` sets the RAW developer's working allocation limit (512 MiB by default). Decoder buffers, RGB filters and the desktop have additional memory costs. Embedded Panasonic JPEGs are read independently of RAW development and are view-only. TIFF export and slide-session calibration remain in the [concept backlog](docs/go-rawstudio_codex_v1.0.md).
+One worker runs previews and exports. The app accepts at most 25 megapixels and 128 MiB per source. The desktop reserves up to 64 MiB for cached history frames in addition to the current image and display proxies. See the [desktop architecture](cmd/rawstudio/doc.go) for rendering and history details. `-raw-memory-mib` sets the RAW developer's working allocation limit (512 MiB by default). Decoder buffers, RGB filters and the desktop have additional memory costs. Embedded Panasonic JPEGs are read independently of RAW development and are view-only. TIFF export and slide-session calibration remain in the [concept backlog](docs/GoRAW-Studio-Redesign-Concept.md).
 
 ## Dependencies and validation
 

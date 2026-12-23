@@ -36,7 +36,7 @@ func (s *shell) confirm(question string, proceed func()) {
 }
 
 func (s *shell) closeGuard() bool {
-	if s.busy {
+	if s.busy || s.writing() {
 		return false
 	}
 	if s.closing || !s.dirty.Get() {
@@ -55,6 +55,9 @@ func (s *shell) bindKeys() {
 		}})
 	}
 	s.app.BindShortcuts(yui.Shortcut{Key: "O", Ctrl: true, Press: s.choose})
+	key("Z", true, s.undo)
+	key("Y", true, s.redo)
+	s.app.BindShortcuts(yui.Shortcut{Key: "Z", Ctrl: true, Shift: true, Press: s.redo}, yui.Shortcut{Key: "Escape", Press: s.cancelExport})
 	key("0", true, s.fit)
 	key("1", true, func() { s.zoom(1) })
 	key("Equal", true, func() { s.zoomBy(1.25) })

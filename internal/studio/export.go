@@ -99,16 +99,36 @@ func (options ExportOptions) Preflight(sources []string) []error {
 }
 
 func (p Photo) Export(ctx context.Context, c *Calibration, settings Settings, options ExportOptions, stage func(string)) (string, error) {
-	return p.export(ctx, c, settings, nil, options, stage)
+	return p.export(ctx, c, settings, nil, options, stage, nil)
 }
 
 // ExportEdits replays desktop edits in Apply order on the developed source.
 func (p Photo) ExportEdits(ctx context.Context, c *Calibration, edits []Settings) (string, error) {
-	return p.export(ctx, c, Settings{}, edits, ExportOptions{}, func(string) {})
+	return p.ExportHistory(ctx, c, edits, ExportOptions{}, nil)
 }
 
+// ExportHistory keeps desktop progress reporting separate from CLI callbacks.
+func (p Photo) ExportHistory(ctx context.Context, c *Calibration, edits []Settings, options ExportOptions, progress func(string, float64)) (string, error) {
+	if progress == nil {
+		progress = func(string, float64) {}
+	}
+	return p.export(ctx, c, Settings{}, edits, options, func(string) {}, progress)
+}
+
+// Destination resolves the image path without creating any files.
+func (o ExportOptions) Destination(source string) (string, error) { return o.target(source) }
+
 func Replay(ctx context.Context, base Base, edits []Settings) (image.Image, error) {
-	for _, edit := range edits {
+	return replay(ctx, base, edits, nil)
+}
+func replay(ctx context.Context, base Base, edits []Settings, progress func(string, float64)) (image.Image, error) {
+	for i, edit := range edits {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if progress != nil {
+			progress(fmt.Sprintf("Applying edit %d of %d", i+1, len(edits)), .2+.4*float64(i)/float64(len(edits)))
+		}
 		out, _, err := Render(ctx, base, edit)
 		if err != nil {
 			return nil, err
@@ -118,7 +138,7 @@ func Replay(ctx context.Context, base Base, edits []Settings) (image.Image, erro
 	return base.Image, ctx.Err()
 }
 
-func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, edits []Settings, options ExportOptions, stage func(string)) (string, error) {
+func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, edits []Settings, options ExportOptions, stage func(string), progress func(string, float64)) (string, error) {
 	path, err := options.target(p.Path)
 	if err != nil {
 		return "", err
@@ -128,24 +148,40 @@ func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, ed
 	}
 	metaPath := path + ".metadata.json"
 	stage("Decoding and developing")
+	if progress != nil {
+		progress("Developing", .02)
+	}
 	base, err := p.Develop(ctx, c, settings, true)
 	if err != nil {
 		return "", err
 	}
 	stage("Filtering")
 	var img image.Image
-	if len(edits) > 0 {
-		img, err = Replay(ctx, base, edits)
+	if progress != nil {
+		img, err = replay(ctx, base, edits, progress)
+		if err != nil {
+			return "", err
+		}
+		if options.MaxEdge > 0 && max(img.Bounds().Dx(), img.Bounds().Dy()) > options.MaxEdge {
+			progress("Resizing", .6)
+			img, err = resizeExport(ctx, img, options.MaxEdge)
+		}
 	} else {
 		img, _, err = render(ctx, base, settings, options.MaxEdge)
 	}
 	if err != nil {
 		return "", err
 	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return "", fmt.Errorf("create export directory: %w", err)
 	}
 	stage("Encoding")
+	if progress != nil {
+		progress("Encoding", .65)
+	}
 	bits := 16
 	if options.JPEG {
 		bits = 8
@@ -175,28 +211,35 @@ func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, ed
 		return "", fmt.Errorf("write export metadata: %w", err)
 	}
 	err = writeAtomic(ctx, path, false, func(w io.Writer) error {
-		if options.JPEG {
-			// APP1 EXIF records normal orientation and sRGB with no source metadata.
-			exif := []byte{
-				0xff, 0xe1, 0, 64, 'E', 'x', 'i', 'f', 0, 0,
-				'I', 'I', 42, 0, 8, 0, 0, 0, 2, 0,
-				0x12, 0x01, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0,
-				0x69, 0x87, 4, 0, 1, 0, 0, 0, 38, 0, 0, 0,
-				0, 0, 0, 0, 1, 0,
-				0x01, 0xa0, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0,
-				0, 0, 0, 0,
-			}
-			return jpeg.Encode(&tagWriter{Writer: w, offset: 2, tag: exif}, jpegImage{img}, &jpeg.Options{Quality: options.Quality})
+		if progress != nil {
+			return encodeWithProgress(ctx, img, progress, func(src image.Image) error { return encodeExport(w, src, options) })
 		}
-		// Insert the sRGB chunk after the PNG signature and IHDR.
-		chunk := []byte{0, 0, 0, 1, 's', 'R', 'G', 'B', 0, 0, 0, 0, 0}
-		binary.BigEndian.PutUint32(chunk[9:], crc32.ChecksumIEEE(chunk[4:9]))
-		return png.Encode(&tagWriter{Writer: w, offset: 8 + 12 + 13, tag: chunk}, img)
+		return encodeExport(w, img, options)
 	})
 	if err != nil {
 		return "", errors.Join(fmt.Errorf("write export: %w", err), os.Remove(metaPath))
 	}
 	return path, nil
+}
+
+func encodeExport(w io.Writer, img image.Image, options ExportOptions) error {
+	if options.JPEG {
+		// APP1 EXIF records normal orientation and sRGB with no source metadata.
+		exif := []byte{
+			0xff, 0xe1, 0, 64, 'E', 'x', 'i', 'f', 0, 0,
+			'I', 'I', 42, 0, 8, 0, 0, 0, 2, 0,
+			0x12, 0x01, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0,
+			0x69, 0x87, 4, 0, 1, 0, 0, 0, 38, 0, 0, 0,
+			0, 0, 0, 0, 1, 0,
+			0x01, 0xa0, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0,
+			0, 0, 0, 0,
+		}
+		return jpeg.Encode(&tagWriter{Writer: w, offset: 2, tag: exif}, jpegImage{img}, &jpeg.Options{Quality: options.Quality})
+	}
+	// Insert the sRGB chunk after the PNG signature and IHDR.
+	chunk := []byte{0, 0, 0, 1, 's', 'R', 'G', 'B', 0, 0, 0, 0, 0}
+	binary.BigEndian.PutUint32(chunk[9:], crc32.ChecksumIEEE(chunk[4:9]))
+	return png.Encode(&tagWriter{Writer: w, offset: 8 + 12 + 13, tag: chunk}, img)
 }
 
 // JPEG has no alpha channel. Convert to opaque 8-bit RGB over black.

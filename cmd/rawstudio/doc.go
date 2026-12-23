@@ -7,6 +7,28 @@
 // Apply commits the active filter to in-memory history. Desktop export replays
 // that history on the full-resolution image. Headless export uses saved settings.
 //
+// # Desktop architecture
+//
+// The GoYUI shell uses separate Develop and Export routes, a 76 px filter
+// rail and a 304 px parameter panel. The history area collapses from 160
+// to 24 px without changing the canvas. Filter modules separate the desktop
+// panels from the processing registry through filter/api.
+//
+// DevelopBase supplies the oriented image. Preview processing uses linear
+// RGB proxies with long edges up to 1024 px for drafts and 2560 px for
+// the detailed view. The worker coalesces drag updates and cancels superseded
+// work. Only the current generation can publish frames on the UI thread.
+// Split comparison aligns spatial edits. Side-by-side keeps an independent
+// original. Moving the divider changes clipping without rerunning filters.
+//
+// Each Apply appends an ordered settings snapshot. Navigation replays edits
+// from the closest available preceding frame, rebuilding the draft and
+// publishing only the requested position. The 64 MiB history cache stores
+// display frames. The original source and ordered edit descriptions remain
+// available for full-resolution export even when a frame is evicted.
+// Export uses an independent cancellation context inside the worker so
+// cancellation can still deliver its cleanup callback.
+//
 // # Headless workflow
 //
 // Use -export with one or more source paths. Use -calibration for RAW,

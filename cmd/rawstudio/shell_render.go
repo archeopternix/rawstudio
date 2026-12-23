@@ -118,7 +118,7 @@ func (s *shell) submit(run func(context.Context) func()) {
 }
 
 func (s *shell) open(path string) {
-	if s.busy || path == "" {
+	if s.busy || s.exporting || path == "" {
 		return
 	}
 	s.confirm("Open another image and discard unsaved edits?", func() {
@@ -147,7 +147,8 @@ func (s *shell) open(path string) {
 				s.split.Set(.5)
 				s.settings = studio.Defaults()
 				s.dirty.Set(false)
-				s.history, s.names = nil, nil
+				s.history = editHistory{}
+				s.export = nil
 				s.refreshHistory()
 				s.cropping = s.filter.Get() == "Crop" && !d.embedded
 				s.filename.Set(filepath.Base(d.photo.Path))

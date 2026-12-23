@@ -4,11 +4,10 @@ import (
 	"context"
 	"image"
 	"math"
+	"time"
 
 	geo "github.com/archeopternix/rawstudio/filter/geometry/logic"
-	"github.com/archeopternix/rawstudio/internal/preview"
 	"github.com/archeopternix/rawstudio/internal/studio"
-	"time"
 )
 
 func (s *shell) swapPreview(original, aligned, front *image.RGBA) {
@@ -114,58 +113,22 @@ func editedSize(size image.Point, edit studio.Settings) image.Point {
 
 func (s *shell) apply() {
 	d := s.doc
-	edit, spatial := previewSettings(s.settings, false)
+	edit, _ := previewSettings(s.settings, false)
 	if len(edit.Filters) == 0 && edit.Crop.Empty() {
 		s.message.Set("No changes to apply")
 		return
 	}
 	name := s.filter.Get()
 	s.runBusy("Applying "+name, func(ctx context.Context) (func(), error) {
-		base := studio.Base{Image: d.view.neutral, Size: d.size}
-		out, err := process(ctx, base, edit)
+		f, err := (frameState{d.view.neutral, d.aligned, d.size}).apply(ctx, edit)
 		if err != nil {
 			return nil, err
 		}
-		aligned := d.aligned
-		if !spatial.Crop.Empty() || len(spatial.Filters) > 0 {
-			if aligned == d.view.neutral {
-				aligned = out
-			} else {
-				base.Image = aligned
-				aligned, err = process(ctx, base, spatial)
-				if err != nil {
-					return nil, err
-				}
+		return s.commitFrame(ctx, f, func() string {
+			if s.history.append(name, edit) {
+				return "History limited to the last 500 edits"
 			}
-		}
-		linear, err := preview.Linearize(ctx, out)
-		if err != nil {
-			return nil, err
-		}
-		var draft resolution
-		if err = draft.prepare(ctx, linear, preview.DraftEdge); err != nil {
-			return nil, err
-		}
-		return func() {
-			d.view = resolution{neutral: out, proxy: linear}
-			d.draft, d.aligned, d.size = draft, aligned, editedSize(d.size, edit)
-			s.history = append(s.history, edit)
-			s.names = append(s.names, name)
-			s.settings = studio.Defaults()
-			s.dirty.Set(true)
-			s.bypass = false
-			s.cropping = false
-			s.filter.Set("")
-			s.swapPreview(d.pristine, aligned, out)
-			s.message.Set(name + " applied")
-		}, nil
-	})
-}
-
-func (s *shell) exportImage() {
-	photo, edits := s.doc.photo, s.history
-	s.runBusy("Exporting PNG", func(ctx context.Context) (func(), error) {
-		path, err := photo.ExportEdits(ctx, s.calibration, edits)
-		return func() { s.message.Set("Saved " + path) }, err
+			return name + " applied"
+		})
 	})
 }
