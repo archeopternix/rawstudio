@@ -421,7 +421,7 @@ Layout: two columns, 640 px form left, preview/summary right, both on `bg.panel`
 
 ## 13. Phases for Codex
 
-Keep the redesign behind `ui.v2` through phase 6. Phases 0–8 cover the initial release.
+The single-image editor replaces the previous desktop. Phases 0–8 cover the initial release.
 
 ### Phase 0 — GoYUI update (complete)
 

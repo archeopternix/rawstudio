@@ -7,7 +7,7 @@ Follow the [redesign concept](GoRAW-Studio-Redesign-Concept.md) for design, rend
 - Build the desktop UI in Go with GoYUI. Keep the existing Go build and VS Code F5 workflow.
 - **Obtain explicit approval before adding direct GoGPU usage**, including native widget implementations that require it. Identify the missing capability and explain why the public GoYUI API is insufficient.
 - Reuse the RAW decoder, filters, calibration and export engine in `internal/studio`. Preserve the CLI and existing processing APIs.
-- Keep the new shell behind `ui.v2` through phase 6. Preserve the existing desktop during migration. Follow §12 for moving or retiring batch controls in the new single-image workflow.
+- The single-image editor is the only desktop. Follow §12 for moving or retiring batch controls in the new single-image workflow.
 - Keep document state, parameter definitions, edit history, presets and export orchestration in GoRAW Studio. Use existing GoYUI APIs and implement all additional features, including reusable widgets, in GoRAW Studio.
 - Obtain approval before substantial architectural or breaking changes. Do not create or modify tests without an explicit request.
 
@@ -15,7 +15,7 @@ Follow the [redesign concept](GoRAW-Studio-Redesign-Concept.md) for design, rend
 
 ### Phase 0 — GoYUI baseline
 
-The project pins the updated GoYUI in [go.mod](../go.mod). The experimental desktop runs with `-ui.v2` or the **GoRAW Studio (UI v2)** F5 configuration. The original desktop remains the default.
+The project pins the updated GoYUI in [go.mod](../go.mod). Launch with **GoRAW Studio (debug)** in VS Code or run `rawstudio.exe`.
 
 ### Phase 1 — Shell and dark theme
 
@@ -31,11 +31,11 @@ The Windows shell was checked at 1600 × 1000 and 1180 × 760. The 380 px sideba
 
 ### Phase 3 — Rendering and buffering
 
-[DevelopBase](../internal/studio/processing.go) supplies developed sRGB pixels. [GoRAW’s preview code](../internal/preview/image.go) converts them to linear floating-point RGB and prepares the display proxies. The [render worker](../cmd/rawstudio/shell_render.go) keeps a frozen original and separate front and back buffers. It cancels superseded work and checks the generation before publishing through `App.Post`.
+[DevelopBase](../internal/studio/processing.go) supplies developed sRGB pixels. [GoRAW’s preview code](../internal/preview/image.go) converts them to linear floating-point RGB and prepares the display proxies. The [render worker](../cmd/rawstudio/shell_render.go) keeps immutable original proxies and publishes completed output frames. It cancels superseded work and checks the generation before publishing through `App.Post`.
 
 Exposure is the first live control. Drag updates coalesce over 16 ms with a 1024 px draft limit. Release or 120 ms of inactivity requests a 2560 px view. The current frame stays visible during rendering. GoRAW replaces the viewport region on frame swaps to prevent stale textures at unchanged bounds.
 
-**Windows verification** used a synthetic 3600 × 2400 PNG. The timing run measured 51.5 draft publications per second and 19 ms from release to full-quality publication. A separate 1,000-update run found no blank or inconsistent sampled pixels. Sampled original pixels remained unchanged and reset restored the checked image regions. These measurements cover UI publication and sampled output, not physical display frame rate or every pixel.
+**Earlier exposure-only Windows verification** used a synthetic 3600 × 2400 PNG. The timing run measured 51.5 draft publications per second and 19 ms from release to full-quality publication. A separate 1,000-update run found no blank or inconsistent sampled pixels. Sampled original pixels remained unchanged and reset restored the checked image regions. These measurements cover UI publication and sampled output, not physical display frame rate or every pixel.
 
 ## Outstanding verification from phases 1–3
 
@@ -48,7 +48,9 @@ Use the concept’s detailed acceptance checks. Record unmet checks, missing fix
 
 ### Phase 4 — Remaining filter controls
 
-Extend the existing exposure slider, readout and reset into reusable parameter controls. Add graded tracks, numeric entry, selectors, toggles, bypass, curves and tools. Complete the §7 catalog, including white balance sampling, geometry and calibration.
+The [filter registry](../filter/registry.go) supplies parameter defaults, validation and processing. The [desktop registry](../cmd/rawstudio/filters.go) connects the sidebar to individual panels. Geometry supports interactive cropping, black border detection, rotation and Autoscale. Side-by-side comparison shares pan and zoom and fits each image independently.
+
+Remaining work includes graded tracks, curves, white balance sampling and the unfinished Clarity, HSL, Noise Reduction and Calibration panels. Recheck preview timing with combined filters.
 
 **Acceptance** — Exactly one filter panel is active. Each parameter updates the preview within the specified frame budget. Verify formatting, double-click reset and Alt-reset.
 

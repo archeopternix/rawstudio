@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/archeopternix/rawstudio/filter"
 	"image"
+	"image/draw"
 	"path/filepath"
 	"time"
 
@@ -17,13 +19,11 @@ type document struct {
 	pristine    *image.RGBA
 	draft, view resolution
 	embedded    bool
-	fitted      [2]*image.RGBA
-	originalFit *image.RGBA
 }
 
 type resolution struct {
 	proxy   *preview.Image
-	buffers [2]*image.RGBA
+	neutral *image.RGBA
 }
 
 func (r *resolution) prepare(ctx context.Context, base *preview.Image, edge int) error {
@@ -34,10 +34,11 @@ func (r *resolution) prepare(ctx context.Context, base *preview.Image, edge int)
 	if err != nil {
 		return err
 	}
-	r.proxy = p
-	for i := range r.buffers {
-		r.buffers[i] = image.NewRGBA(image.Rectangle{Max: p.Size})
+	neutral := image.NewRGBA(image.Rectangle{Max: p.Size})
+	if err := p.Render(ctx, neutral, 0); err != nil {
+		return err
 	}
+	r.proxy, r.neutral = p, neutral
 	return nil
 }
 
@@ -59,10 +60,7 @@ func (s *shell) decode(ctx context.Context, path string) (*document, error) {
 	if err = d.draft.prepare(ctx, d.base, preview.DraftEdge); err != nil {
 		return nil, err
 	}
-	d.pristine = image.NewRGBA(image.Rectangle{Max: d.draft.proxy.Size})
-	if err = d.draft.proxy.Render(ctx, d.pristine, 0); err != nil {
-		return nil, err
-	}
+	d.pristine = d.draft.neutral
 	return d, nil
 }
 
@@ -72,9 +70,7 @@ type work struct {
 	generation uint64
 }
 
-// The UI thread owns generation, the visible frame and the queue's producer.
-// A single consumer writes only the opposite slot. Queuing another write
-// invalidates any pending publication before that slot can be reused.
+// Only the latest generation may publish immutable frames to the UI.
 func (s *shell) worker() {
 	defer close(s.done)
 	for {
@@ -140,10 +136,12 @@ func (s *shell) open(path string) {
 					return
 				}
 				s.doc = d
-				s.fittedOriginal = nil
+				s.original, s.aligned = d.pristine, d.pristine
 				s.bypass = false
 				s.split.Set(.5)
-				s.ev.Set(0)
+				s.settings = studio.Defaults()
+				s.dirty.Set(false)
+				s.cropping = false
 				s.filename.Set(filepath.Base(d.photo.Path))
 				size := d.base.Size
 				info := fmt.Sprintf("%d × %d", size.X, size.Y)
@@ -161,7 +159,7 @@ func (s *shell) open(path string) {
 					info += "   Embedded JPEG only · RAW development unavailable"
 				}
 				s.details.Set(info)
-				s.slot = 0
+
 				s.front = d.pristine
 				s.fit()
 				s.publish()
@@ -180,16 +178,8 @@ func (s *shell) render(draft bool) {
 		s.lastDraft = time.Now()
 	}
 	s.draftBusy = draft
-	d, ev, slot := s.doc, s.ev.Get(), 1-s.slot
-	var fit image.Point
-	if draft && s.view.Get().Zoom == 0 {
-		area := s.viewportSize()
-		src := d.pristine.Bounds().Size()
-		if area.X > 0 && area.Y > 0 && area.X <= preview.ViewEdge && area.Y <= preview.ViewEdge {
-			scale := s.fitScale(src)
-			fit = image.Pt(max(1, int(float64(src.X)*scale)), max(1, int(float64(src.Y)*scale)))
-		}
-	}
+	d, revision := s.doc, s.revision
+	settings, geometry := previewSettings(s.settings, s.cropping)
 	s.submit(func(ctx context.Context) func() {
 		r, edge := &d.view, preview.ViewEdge
 		if draft {
@@ -198,36 +188,26 @@ func (s *shell) render(draft bool) {
 		if r.prepare(ctx, d.base, edge) != nil {
 			return nil
 		}
-		back := r.buffers[slot]
-		if r.proxy.Render(ctx, back, ev) != nil {
-			return nil
-		}
-		var original *image.RGBA
-		if fit.X > 0 {
-			b := image.Rectangle{Max: fit}
-			if d.originalFit == nil || d.originalFit.Bounds() != b {
-				dst := image.NewRGBA(b)
-				if preview.Fit(ctx, d.pristine, dst) != nil {
-					return nil
-				}
-				d.originalFit = dst
-			}
-			if d.fitted[slot] == nil || d.fitted[slot].Bounds() != b {
-				d.fitted[slot] = image.NewRGBA(b)
-			}
-			if preview.Fit(ctx, back, d.fitted[slot]) != nil {
-				return nil
-			}
-			original, back = d.originalFit, d.fitted[slot]
-		}
+		base := studio.Base{Image: r.neutral, Size: d.base.Size}
+		back, aligned, err := r.frames(ctx, base, settings, geometry)
 		return func() {
-			s.fittedOriginal = original
-			s.slot, s.front = slot, back
+			if err != nil {
+				s.draftBusy = false
+				s.message.Set(err.Error())
+				return
+			}
+			// Zoom is in proxy pixels. A crop changes the visible bounds but
+			// only a resolution switch changes the native magnification.
+			if v := s.view.Get(); v.Zoom > 0 && s.original != nil {
+				v.Zoom *= float64(s.original.Bounds().Dx()) / float64(r.neutral.Bounds().Dx())
+				s.view.Set(v)
+			}
+			s.original, s.aligned, s.front = r.neutral, aligned, back
 			s.publish()
 			if draft {
 				s.message.Set("Draft")
 				s.draftBusy = false
-				if ev != s.ev.Get() {
+				if revision != s.revision {
 					s.requestDraft()
 				}
 			} else {
@@ -266,7 +246,7 @@ func (s *shell) schedule(target **renderTimer, delay time.Duration, draft bool) 
 	*target = timer
 }
 
-func (s *shell) adjust(_ float32) {
+func (s *shell) adjust() {
 	if s.loading {
 		return
 	}
@@ -294,8 +274,62 @@ func (s *shell) requestDraft() {
 	}
 }
 
-func (s *shell) commit(ev float32) {
-	s.stopTimers()
-	s.ev.Set(ev)
-	s.render(false)
+func process(ctx context.Context, base studio.Base, settings studio.Settings) (*image.RGBA, error) {
+	img, _, err := studio.Render(ctx, base, settings)
+	if err != nil {
+		return nil, err
+	}
+	if rgba, ok := img.(*image.RGBA); ok {
+		return rgba, nil
+	}
+	dst := image.NewRGBA(image.Rectangle{Max: img.Bounds().Size()})
+	draw.Draw(dst, dst.Bounds(), img, img.Bounds().Min, draw.Src)
+	return dst, ctx.Err()
+}
+
+// Snapshot only active operations. The split layer follows spatial changes,
+// while the side-by-side original always uses the untouched proxy.
+func previewSettings(source studio.Settings, editing bool) (studio.Settings, studio.Settings) {
+	var enhanced, aligned studio.Settings
+	if !editing {
+		enhanced.Crop = source.Crop
+		aligned.Crop = source.Crop
+	}
+	for _, a := range source.Filters {
+		op, ok := filter.Lookup(a.Type)
+		if !ok || !a.Enabled || op.Min != op.Max && a.Amount == op.Default.Amount {
+			continue
+		}
+		if op.Spatial {
+			if editing {
+				continue
+			}
+			aligned.Filters = append(aligned.Filters, a)
+		}
+		enhanced.Filters = append(enhanced.Filters, a)
+	}
+	return enhanced, aligned
+}
+
+func (r *resolution) frames(ctx context.Context, base studio.Base, settings, geometry studio.Settings) (*image.RGBA, *image.RGBA, error) {
+	spatial := geometry.Crop != (image.Rectangle{}) || len(geometry.Filters) > 0
+	if !spatial {
+		if len(settings.Filters) == 0 {
+			return r.neutral, r.neutral, nil
+		}
+		// Preserve the parallel linear-light exposure path for interactive drags.
+		if len(settings.Filters) == 1 && settings.Filters[0].Type == "exposure" {
+			dst := image.NewRGBA(r.neutral.Bounds())
+			return dst, r.neutral, r.proxy.Render(ctx, dst, float32(settings.Filters[0].Amount))
+		}
+	}
+	enhanced, err := process(ctx, base, settings)
+	if err != nil || !spatial {
+		return enhanced, r.neutral, err
+	}
+	if len(settings.Filters) == len(geometry.Filters) {
+		return enhanced, enhanced, nil
+	}
+	aligned, err := process(ctx, base, geometry)
+	return enhanced, aligned, err
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/archeopternix/rawstudio/filter/api"
 	"image"
 	"image/color"
 	"image/draw"
@@ -16,7 +17,7 @@ func (s *shell) confirm(question string, proceed func()) {
 	if s.confirming {
 		return
 	}
-	if s.ev.Get() == 0 {
+	if !s.dirty.Get() {
 		proceed()
 		return
 	}
@@ -34,7 +35,7 @@ func (s *shell) confirm(question string, proceed func()) {
 }
 
 func (s *shell) closeGuard() bool {
-	if s.closing || s.ev.Get() == 0 {
+	if s.closing || !s.dirty.Get() {
 		return true
 	}
 	s.confirm("Close and discard unsaved edits?", func() { s.closing = true; s.app.Close() })
@@ -75,7 +76,11 @@ const (
 )
 
 func (s *shell) viewportSize() image.Point {
-	return s.window.Sub(image.Pt(theme.Rail+theme.Panel+2*viewInset, theme.Bar+theme.Status+2*viewInset+viewLabels))
+	area := s.window.Sub(image.Pt(theme.Rail+theme.Panel+2*viewInset, theme.Bar+theme.Status+2*viewInset+viewLabels))
+	if s.side.Get() && !s.bypass {
+		area.X = (area.X - 8) / 2
+	}
+	return area
 }
 
 func (s *shell) fitScale(src image.Point) float64 {
@@ -95,25 +100,54 @@ func (s *shell) viewer() yui.Component {
 		return yui.Expanded(yui.Box(yui.BoxStyle{Horizontal: true}, yui.Expanded(yui.Box(yui.BoxStyle{})),
 			yui.Text(text).Size(11).Bold().Helper(), yui.Expanded(yui.Box(yui.BoxStyle{}))))
 	}
-	labels := []yui.Component{label("PREVIEW")}
+	labels := []yui.Component{label("ENHANCED")}
 	if s.bypass {
 		labels = []yui.Component{label("ORIGINAL")}
-	} else if s.comparing.Get() {
-		labels = []yui.Component{label("ORIGINAL"), label("PREVIEW")}
+	} else if s.side.Get() || s.comparing.Get() && !s.cropping {
+		labels = []yui.Component{label("ORIGINAL"), label("ENHANCED")}
+	}
+	var content yui.Component = media.ImageViewport(s.first, opts)
+	if !s.bypass {
+		if s.cropping && !s.loading {
+			for _, p := range panels {
+				if overlay, ok := p.gui.(api.Overlay[yui.Component, yui.Value[media.ViewportState]]); ok && p.name == s.filter.Get() {
+					content = overlay.Canvas(s.editor(), s.first.Get(), s.view)
+				}
+			}
+		}
+		if s.side.Get() {
+			left := media.ImageViewport(yui.NewValue[image.Image](s.original), media.ViewportOptions{Label: "Original", View: s.view})
+			content = yui.Box(yui.BoxStyle{Horizontal: true, Gap: 8}, yui.Expanded(left), yui.Expanded(content))
+		}
 	}
 	return yui.Box(yui.BoxStyle{Surface: yui.AccentTint, PaddingX: viewInset, PaddingY: viewInset, Align: yui.Stretch},
-		yui.Box(yui.BoxStyle{Height: viewLabels, Horizontal: true}, labels...), yui.Expanded(media.ImageViewport(s.first, opts)))
+		yui.Box(yui.BoxStyle{Height: viewLabels, Horizontal: true}, labels...), yui.Expanded(content))
 }
 
 func (s *shell) toggleSplit() {
 	if s.doc == nil || s.loading {
 		return
 	}
+	s.side.Set(false)
 	s.comparing.Set(!s.comparing.Get())
+	if s.cropping {
+		s.editCrop(false)
+		return
+	}
 	s.bypass = false
 	s.publish()
 }
 
+func (s *shell) toggleSide() {
+	if s.doc == nil || s.loading {
+		return
+	}
+	s.comparing.Set(false)
+	s.side.Set(!s.side.Get())
+	s.bypass = false
+	s.fit()
+	s.publish()
+}
 func (s *shell) setBypass(on bool) {
 	if s.doc == nil || s.exporting || s.loading || s.bypass == on {
 		return
@@ -139,14 +173,10 @@ func (s *shell) publish() {
 		return
 	}
 	var first, second image.Image = s.front, nil
-	original := s.doc.pristine
-	if s.fittedOriginal != nil {
-		original = s.fittedOriginal
-	}
 	if s.bypass {
-		first = original
-	} else if s.comparing.Get() {
-		first, second = original, s.front
+		first = s.original
+	} else if s.comparing.Get() && !s.cropping {
+		first, second = s.aligned, s.front
 	}
 	if s.loading {
 		first = dim(first)
@@ -154,13 +184,7 @@ func (s *shell) publish() {
 			second = dim(second)
 		}
 	}
-	// GoYUI expresses zoom in primary-layer pixels. Preserve the native
-	// magnification when a proxy or comparison mode changes.
-	v := s.view.Get()
-	if old := s.first.Get(); old != nil && v.Zoom > 0 {
-		v.Zoom *= float64(old.Bounds().Dx()) / float64(first.Bounds().Dx())
-		s.view.Set(v)
-	}
+
 	s.first.Set(first)
 	s.second.Set(second)
 	s.output.Set(s.front)
@@ -177,7 +201,7 @@ func (s *shell) ratio() float64 {
 	if s.first.Get() == nil {
 		return 1
 	}
-	return float64(s.doc.base.Size.X) / float64(s.first.Get().Bounds().Dx())
+	return float64(s.doc.base.Size.X) / float64(s.original.Bounds().Dx())
 }
 
 func (s *shell) zoom(scale float64) {

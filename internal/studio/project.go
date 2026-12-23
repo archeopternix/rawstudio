@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/archeopternix/rawstudio/filter"
+	"github.com/archeopternix/rawstudio/filter/api"
 	"image"
 	"io"
 	"math"
@@ -36,22 +38,9 @@ type RawWhiteBalance struct {
 	Region image.Rectangle `json:"sensor_region,omitempty"`
 }
 
-type Adjustment struct {
-	Type    string  `json:"type"`
-	Enabled bool    `json:"enabled"`
-	Amount  float64 `json:"amount,omitempty"`
-}
+type Adjustment = api.Adjustment
 
-func Defaults() Settings {
-	return Settings{Filters: []Adjustment{
-		{Type: "black_frame"}, {Type: "vignette"}, {Type: "straighten"}, {Type: "rotate"}, {Type: "flip_x"}, {Type: "flip_y"},
-		{Type: "white_balance"},
-		{Type: "color_cast"}, {Type: "film_fade"}, {Type: "auto_levels"},
-		{Type: "exposure", Enabled: true}, {Type: "contrast", Enabled: true},
-		{Type: "gamma", Amount: 1}, {Type: "shadows"}, {Type: "highlights"},
-		{Type: "saturation", Enabled: true}, {Type: "vibrance"}, {Type: "sharpen"},
-	}}
-}
+func Defaults() Settings { return Settings{Filters: filter.Defaults()} }
 
 func (s Settings) Validate() error {
 	if !inRange(s.RawExposure, -3, 3) {
@@ -79,35 +68,8 @@ func (s Settings) Validate() error {
 			return fmt.Errorf("duplicate filter %q", step.Type)
 		}
 		seen[step.Type] = true
-		switch step.Type {
-		case "exposure":
-			if inRange(step.Amount, -3, 3) {
-				continue
-			}
-		case "contrast", "saturation", "vibrance":
-			if inRange(step.Amount, -1, 1) {
-				continue
-			}
-		case "shadows", "highlights":
-			if inRange(step.Amount, 0, 1) {
-				continue
-			}
-		case "gamma":
-			if inRange(step.Amount, .2, 5) {
-				continue
-			}
-		case "rotate":
-			if inRange(step.Amount, -180, 180) && math.Mod(step.Amount, 90) == 0 {
-				continue
-			}
-		case "straighten":
-			if inRange(step.Amount, -5, 5) {
-				continue
-			}
-		case "color_cast", "film_fade", "auto_levels", "sharpen", "black_frame", "vignette", "white_balance", "flip_x", "flip_y":
-			if step.Amount == 0 {
-				continue
-			}
+		if op, ok := filter.Lookup(step.Type); ok && op.Valid(step) {
+			continue
 		}
 		return fmt.Errorf("invalid filter setting for %q", step.Type)
 	}

@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	registry "github.com/archeopternix/rawstudio/filter"
+	geo "github.com/archeopternix/rawstudio/filter/geometry/logic"
 	"image"
 	_ "image/png"
 	"io"
@@ -263,9 +265,7 @@ func FrameCrop(base Base, steps []filters.Diagnostics) image.Rectangle {
 			continue
 		}
 		b := base.Image.Bounds()
-		r := step.Crop.Sub(b.Min)
-		return image.Rect(r.Min.X*base.Size.X/b.Dx(), r.Min.Y*base.Size.Y/b.Dy(),
-			(r.Max.X*base.Size.X+b.Dx()-1)/b.Dx(), (r.Max.Y*base.Size.Y+b.Dy()-1)/b.Dy())
+		return geo.Map(step.Crop.Sub(b.Min), b.Size(), image.Rectangle{Max: base.Size})
 	}
 	return image.Rectangle{}
 }
@@ -282,7 +282,7 @@ func render(ctx context.Context, base Base, settings Settings, maxEdge int) (ima
 	frame := base.Image.Bounds()
 	for _, step := range settings.Filters {
 		if step.Enabled && step.Type == "black_frame" {
-			estimate, err := filters.DetectBlackFrame(ctx, base.Image)
+			estimate, err := geo.Detect(ctx, base.Image)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -293,9 +293,8 @@ func render(ctx context.Context, base Base, settings Settings, maxEdge int) (ima
 	}
 	for _, step := range settings.Filters {
 		if step.Enabled && step.Type == "vignette" {
-			cfg := filters.DefaultVignetteConfig()
-			cfg.AnalysisRegion = frame
-			filter, err := filters.NewVignette(cfg)
+			op, _ := registry.Lookup(step.Type)
+			filter, err := op.Build(step, frame)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -308,14 +307,10 @@ func render(ctx context.Context, base Base, settings Settings, maxEdge int) (ima
 		if !settings.Crop.In(image.Rectangle{Max: base.Size}) {
 			return nil, nil, errors.New("crop is outside the oriented image")
 		}
-		size := base.Image.Bounds().Size()
-		r := settings.Crop
-		rect := image.Rect(r.Min.X*size.X/base.Size.X, r.Min.Y*size.Y/base.Size.Y,
-			(r.Max.X*size.X+base.Size.X-1)/base.Size.X, (r.Max.Y*size.Y+base.Size.Y-1)/base.Size.Y)
-		cropRect = rect.Add(base.Image.Bounds().Min)
+		cropRect = geo.Map(settings.Crop, base.Size, base.Image.Bounds())
 	}
 	if cropRect != base.Image.Bounds() {
-		crop, err := filters.NewCrop(filters.CropConfig{Rect: cropRect})
+		crop, err := geo.Crop(cropRect)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -329,7 +324,8 @@ func render(ctx context.Context, base Base, settings Settings, maxEdge int) (ima
 		if !step.Enabled || step.Type == "black_frame" || step.Type == "vignette" {
 			continue
 		}
-		filter, err := makeFilter(step)
+		op, _ := registry.Lookup(step.Type)
+		filter, err := op.Build(step, frame)
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", step.Type, err)
 		}
@@ -350,65 +346,6 @@ func render(ctx context.Context, base Base, settings Settings, maxEdge int) (ima
 	}
 	result, err := pipeline.Apply(ctx, base.Image)
 	return result.Image, append(diagnostics, result.Steps...), err
-}
-
-func makeFilter(step Adjustment) (filters.Filter, error) {
-	switch step.Type {
-	case "color_cast":
-		return filters.NewColorCast()
-	case "film_fade":
-		return filters.NewFilmFade()
-	case "auto_levels":
-		return filters.NewAutoLevels()
-	case "sharpen":
-		return filters.NewSharpen()
-	case "white_balance":
-		return filters.NewWhiteBalance()
-	case "flip_x", "flip_y":
-		return filters.NewFlip(filters.FlipConfig{Horizontal: step.Type == "flip_x", Vertical: step.Type == "flip_y"})
-	}
-	if step.Amount == 0 {
-		return nil, nil
-	}
-	switch step.Type {
-	case "exposure":
-		cfg := filters.DefaultExposureConfig()
-		cfg.EV = step.Amount
-		return filters.NewExposure(cfg)
-	case "contrast":
-		cfg := filters.DefaultContrastConfig()
-		cfg.Amount = step.Amount
-		return filters.NewContrast(cfg)
-	case "saturation":
-		cfg := filters.DefaultSaturationConfig()
-		cfg.Amount = step.Amount
-		return filters.NewSaturation(cfg)
-	case "vibrance":
-		cfg := filters.DefaultVibranceConfig()
-		cfg.Amount = step.Amount
-		return filters.NewVibrance(cfg)
-	case "gamma":
-		cfg := filters.DefaultGammaConfig()
-		cfg.Gamma = step.Amount
-		return filters.NewGamma(cfg)
-	case "shadows":
-		cfg := filters.DefaultShadowsConfig()
-		cfg.Amount = step.Amount
-		return filters.NewShadows(cfg)
-	case "highlights":
-		cfg := filters.DefaultHighlightsConfig()
-		cfg.Amount = step.Amount
-		return filters.NewHighlights(cfg)
-	case "rotate":
-		cfg := filters.DefaultRotateConfig()
-		cfg.AngleDegrees, cfg.Canvas = step.Amount, filters.ExpandCanvas
-		return filters.NewRotate(cfg)
-	case "straighten":
-		cfg := filters.DefaultStraightenConfig()
-		cfg.Mode, cfg.AngleDegrees = filters.Manual, step.Amount
-		return filters.NewStraighten(cfg)
-	}
-	return nil, fmt.Errorf("unknown filter %q", step.Type)
 }
 
 func DisplayImage(img image.Image) image.Image {

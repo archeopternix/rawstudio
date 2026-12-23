@@ -1,6 +1,6 @@
 # go-rawstudio
 
-GoRAW Studio is a Windows-first RAW developer and photo restoration application. It saves edit settings beside the source or in a project folder and exports new images. It targets Panasonic DMC-LX10 and DMC-LX15 RW2 captures and supports direct sRGB JPEG and PNG editing.
+GoRAW Studio is a Windows-first RAW developer and photo restoration application. The command-line exporter reads existing edit settings beside the source or in a project folder. It targets Panasonic DMC-LX10 and DMC-LX15 RW2 captures and supports direct sRGB JPEG and PNG editing.
 
 ## Build and run
 
@@ -13,21 +13,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
 
 In VS Code, select **GoRAW Studio (debug)** and press **F5** to build and start the application. This debug build skips the GoYUI close-veto patch, so closing the window may discard unsaved edits without warning. See the [desktop GoDoc](cmd/rawstudio/doc.go) and [processing GoDoc](internal/studio/doc.go) for implementation details.
 
-### Experimental single-image editor
+### Single-image editor
 
-Select **GoRAW Studio (UI v2)** in VS Code or run `.\rawstudio.exe -ui.v2` with an optional image path. Use Ctrl+O or drop a file to open it. For RAW development, supply the matching profile with `-calibration`. An embedded JPEG fallback is view-only.
+Run `.\rawstudio.exe` with an optional image path. Use Ctrl+O or drop a file to open it. For RAW development, supply the matching profile with `-calibration`. An embedded JPEG fallback is view-only.
 
-Drag the divider to compare, double-click it to center it, or use the split button for a single preview. Scroll to zoom, drag to pan, and use Ctrl+0 for fit or Ctrl+1 for native image scale. The displayed detail is limited to the preview resolution. Hold backslash to bypass edits. Exposure is the first live adjustment. Reset returns it to zero. Edits are in memory only. Use the original desktop for saving and exporting.
+**Side by side** shows the original and enhanced image with shared pan and zoom. Each pane fits independently. **Split** aligns both layers using the same geometry. Drag the divider or double-click to center it. Toggle the active mode off for a single preview. Scroll to zoom, drag to pan, use Ctrl+0 to fit or Ctrl+1 for native scale. Hold backslash to bypass edits. Preview detail is limited to the proxy resolution.
 
-## Edit and export
+In **Geometry**, choose **Detect black borders** or **Edit crop**. Drag corners to keep proportions, edge handles to change one dimension, or the interior to move. Choose **Finish crop** to apply rotation and flips to the selection. Enter a clockwise angle in degrees and press Enter, or use the slider and 0.01° buttons. **Autoscale** trims empty corners while preserving proportions.
 
-1. Use **Open files**, **Open folder**, or drop a file on the window. Windows supports selecting several files in the native picker. The filmstrip fills in as files are rendered. Use Ctrl-click or Shift-click in the file list to select multiple rows.
-2. Use **Embedded JPEG** to view the camera preview when the Panasonic RAW contains one. It can also appear automatically when the RAW cannot be developed. Load a matching calibration and use **Calibration details** to inspect its capture mode and provenance. **RAW white balance** offers as-shot, manual gains, and a neutral reference in sensor coordinates. Fast RAW previews use Malvar. **Exact preview**, **100%**, and RAW exports use full-resolution RCD.
-3. Use **Crop**, **Compare**, the adjustment controls, or a development preset. **Compare** uses a fast preview with matching image dimensions. Black-frame removal can supply the vignette analysis region. An explicit crop takes precedence over automatic cropping. **Use detected frame crop** saves the detected rectangle as an explicit crop. Automatic filters can give different results at preview and export resolutions.
-4. **Save edits** writes YAML and checks the source digest, calibration digest and processing revision on reopen. Existing JSON sidecars still open. Choose **Project folder** to save there instead. Project sidecar filenames include a source path digest to distinguish identical basenames. If the project has no sidecar for a source, the app checks beside that source.
-5. **Export selection** and **Export all** write native-resolution 16-bit sRGB PNG by default. JPEG, output size, and privacy options can be loaded from an export preset. The app checks batch collisions before developing images and protects existing targets during publication. **Batch log** shows per-file activity and **Retry failed** reruns failed or cancelled files with the current export settings. Each output has a `.metadata.json` companion.
+Each [filter module](filter/) separates GoYUI controls from processing logic through [shared interfaces](filter/api/). Desktop edits stay in memory and cannot yet be saved or exported.
 
-Shortcuts include Ctrl+O (open), Ctrl+S (save), Ctrl+E (export selection), Ctrl+Z/Ctrl+Y (undo/redo), Ctrl+Page Up/Down (switch photo), Ctrl+0 (fit), Ctrl+1 (100%), and Ctrl+B (compare). On Windows, the app reads the system light/dark preference at startup and saves the window size and panel split. Use `-window-config .\window.json` to store preferences at a different writable path.
+## Command-line export
 
 The same executable can export several files without opening a window. With no sidecar it uses neutral settings.
 
@@ -103,7 +99,5 @@ The pinned revisions are recorded in `go.mod` and `go.sum`. GoYUI supplies deskt
 Both reference captures exported as 5472 × 3648, 16-bit sRGB PNG. The LX10 sample has SHA-256 `7c63ca645b22ce5914b3c223e44c6b18e293e0c3d052a1206636dfbfb6c9a65e`. Its RCD export peaked at about 650 MiB of process working set on Windows. The LX15 sample hash is `f4b82be409dda0112f650a9a880859f564d01cacba6a0a8ce0fc68cd5733fefa`. [Input fixtures and upstream validation](https://github.com/archeopternix/go-rawdecode/blob/3ead195df611ba34fcbf4131070c8401e2fa0888/docs/rw2-format.md)
 
 Headless checks covered missing calibration, LX10 manual and neutral-region white balance, mixed batches, output collisions, JPEG export and import, YAML sidecar round trips, crop and rotation, source replacement, and cancellation at encoding. A Nikon D90 NEF was identified by content and reported as unsupported. [Nikon D90 fixture](https://raw.pixls.us/getfile.php/1325/nice/Nikon%20-%20D90%20-%2012bit%2012bit%20compressed%20%28Lossy%20%28type%202%29%29%20%283%3A2%29.NEF)
-
-The patched Windows executable opened using Vulkan and saved preferences to a writable `-window-config` path. Desktop checks covered rapid edits and source switching, undo/redo, save/reopen, the 100% viewer and the unsaved-close guard. Windows automation selected two files in the native picker and exercised the Open and Next Photo shortcut routes.
 
 The LX10 and LX15 reference files each supplied a 1920 × 1280 embedded JPEG without calibration. The same LX10 preview opened from a copy with a truncated sensor payload, while sensor decoding failed. [Panasonic JpgFromRaw tag reference](https://www.chiark.greenend.org.uk/doc/libimage-exiftool-perl/html/TagNames/PanasonicRaw.html)

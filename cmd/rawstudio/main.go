@@ -19,7 +19,6 @@ func main() {
 }
 
 func run() error {
-	v2 := flag.Bool("ui.v2", false, "show the experimental GoRAW Studio shell")
 	calibration := flag.String("calibration", "", "verified capture calibration JSON file")
 	headless := flag.Bool("export", false, "export files without opening the desktop")
 	out := flag.String("out", "", "export directory (default: Export beside each source)")
@@ -31,7 +30,6 @@ func run() error {
 	project := flag.String("project", "", "writable project folder for sidecars")
 	preset := flag.String("export-preset", "", "export preset YAML file")
 	rawMemory := flag.Uint64("raw-memory-mib", 512, "RAW development working allocation limit in MiB")
-	windowConfig := flag.String("window-config", "", "desktop preferences file (default: user configuration directory)")
 	flag.Parse()
 	if *rawMemory < 1 || *rawMemory > 4096 {
 		return errors.New("RAW development allocation limit must be between 1 and 4096 MiB")
@@ -72,10 +70,7 @@ func run() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 	if !*headless {
-		if *v2 {
-			return runShell(ctx, c, rawWorkingBytes, flag.Args())
-		}
-		return desktop(ctx, c, options, *project, *windowConfig, rawWorkingBytes, flag.Args())
+		return runShell(ctx, c, rawWorkingBytes, flag.Args())
 	}
 	if flag.NArg() == 0 {
 		return errors.New("pass at least one source path with -export")
