@@ -9,9 +9,33 @@ import (
 	"math"
 )
 
+type quarterThenFine struct{ quarter, fine filters.Filter }
+
+func (r quarterThenFine) Apply(ctx context.Context, src image.Image) (filters.Result, error) {
+	out, err := r.quarter.Apply(ctx, src)
+	if err != nil {
+		return out, err
+	}
+	return r.fine.Apply(ctx, out.Image)
+}
+
 func rotation(a api.Adjustment) (filters.Filter, error) {
 	if a.Amount == 0 {
 		return nil, nil
+	}
+	if a.SwapAxes {
+		turn := math.Copysign(90, a.Amount)
+		quarter, err := rotation(api.Adjustment{Amount: turn})
+		if err != nil || turn == a.Amount {
+			return quarter, err
+		}
+		a.SwapAxes = false
+		a.Amount -= turn
+		fine, err := rotation(a)
+		if err != nil {
+			return nil, err
+		}
+		return quarterThenFine{quarter, fine}, nil
 	}
 	cfg := filters.DefaultRotateConfig()
 	cfg.AngleDegrees = a.Amount
@@ -85,4 +109,22 @@ func Inscribed(b image.Rectangle, degrees float64) image.Rectangle {
 	}
 	dx, dy := min((b.Dx()-1)/2, int(math.Ceil((1-scale)*w/2-1e-10))), min((b.Dy()-1)/2, int(math.Ceil((1-scale)*h/2-1e-10)))
 	return image.Rect(b.Min.X+dx, b.Min.Y+dy, b.Max.X-dx, b.Max.Y-dy)
+}
+
+// AutoStraighten returns a correction for the committed proxy. Store the
+// measured angle so export never re-estimates it at another resolution.
+func AutoStraighten(ctx context.Context, src image.Image) (float64, bool, error) {
+	f, err := filters.NewStraighten(filters.DefaultStraightenConfig())
+	if err != nil {
+		return 0, false, err
+	}
+	out, err := f.Apply(ctx, src)
+	if err != nil {
+		return 0, false, err
+	}
+	d := out.Diagnostics
+	if !d.Applied || d.AngleDegrees == nil {
+		return 0, false, nil
+	}
+	return math.Round(*d.AngleDegrees*100) / 100, true, nil
 }

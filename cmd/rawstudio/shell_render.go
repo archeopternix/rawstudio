@@ -15,7 +15,9 @@ import (
 
 type document struct {
 	photo       studio.Photo
-	base        *preview.Image
+	source      studio.Base
+	size        image.Point
+	aligned     *image.RGBA
 	pristine    *image.RGBA
 	draft, view resolution
 	embedded    bool
@@ -53,14 +55,18 @@ func (s *shell) decode(ctx context.Context, path string) (*document, error) {
 		return nil, err
 	}
 	d := &document{photo: photo, embedded: base.Embedded}
-	d.base, err = preview.Linearize(ctx, base.Image)
+	d.source, d.size = base, base.Image.Bounds().Size()
+	linear, err := preview.Linearize(ctx, base.Image)
 	if err != nil {
 		return nil, err
 	}
-	if err = d.draft.prepare(ctx, d.base, preview.DraftEdge); err != nil {
+	if err = d.draft.prepare(ctx, linear, preview.DraftEdge); err != nil {
 		return nil, err
 	}
-	d.pristine = d.draft.neutral
+	if err = d.view.prepare(ctx, linear, preview.ViewEdge); err != nil {
+		return nil, err
+	}
+	d.pristine, d.aligned = d.view.neutral, d.view.neutral
 	return d, nil
 }
 
@@ -112,7 +118,7 @@ func (s *shell) submit(run func(context.Context) func()) {
 }
 
 func (s *shell) open(path string) {
-	if path == "" {
+	if s.busy || path == "" {
 		return
 	}
 	s.confirm("Open another image and discard unsaved edits?", func() {
@@ -130,7 +136,7 @@ func (s *shell) open(path string) {
 					s.publish()
 					s.updateControls()
 					if s.doc != nil {
-						s.render(false)
+						s.discard()
 					}
 					s.app.ShowError("Open image", err)
 					return
@@ -141,9 +147,11 @@ func (s *shell) open(path string) {
 				s.split.Set(.5)
 				s.settings = studio.Defaults()
 				s.dirty.Set(false)
-				s.cropping = false
+				s.history, s.names = nil, nil
+				s.refreshHistory()
+				s.cropping = s.filter.Get() == "Crop" && !d.embedded
 				s.filename.Set(filepath.Base(d.photo.Path))
-				size := d.base.Size
+				size := d.size
 				info := fmt.Sprintf("%d × %d", size.X, size.Y)
 				m := d.photo.Info.Metadata
 				if m.ISO != 0 {
@@ -160,11 +168,10 @@ func (s *shell) open(path string) {
 				}
 				s.details.Set(info)
 
-				s.front = d.pristine
 				s.fit()
+				s.swapPreview(d.pristine, d.pristine, d.pristine)
 				s.publish()
 				s.updateControls()
-				s.render(false)
 			}
 		})
 	})
@@ -181,14 +188,11 @@ func (s *shell) render(draft bool) {
 	d, revision := s.doc, s.revision
 	settings, geometry := previewSettings(s.settings, s.cropping)
 	s.submit(func(ctx context.Context) func() {
-		r, edge := &d.view, preview.ViewEdge
+		r := &d.view
 		if draft {
-			r, edge = &d.draft, preview.DraftEdge
+			r = &d.draft
 		}
-		if r.prepare(ctx, d.base, edge) != nil {
-			return nil
-		}
-		base := studio.Base{Image: r.neutral, Size: d.base.Size}
+		base := studio.Base{Image: r.neutral, Size: d.size}
 		back, aligned, err := r.frames(ctx, base, settings, geometry)
 		return func() {
 			if err != nil {
@@ -196,22 +200,14 @@ func (s *shell) render(draft bool) {
 				s.message.Set(err.Error())
 				return
 			}
-			// Zoom is in proxy pixels. A crop changes the visible bounds but
-			// only a resolution switch changes the native magnification.
-			if v := s.view.Get(); v.Zoom > 0 && s.original != nil {
-				v.Zoom *= float64(s.original.Bounds().Dx()) / float64(r.neutral.Bounds().Dx())
-				s.view.Set(v)
-			}
-			s.original, s.aligned, s.front = r.neutral, aligned, back
+			s.swapPreview(r.neutral, aligned, back)
 			s.publish()
+			s.message.Set("Temporary preview")
 			if draft {
-				s.message.Set("Draft")
 				s.draftBusy = false
 				if revision != s.revision {
 					s.requestDraft()
 				}
-			} else {
-				s.message.Set("Ready")
 			}
 		}
 	})

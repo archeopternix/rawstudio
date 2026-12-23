@@ -99,6 +99,26 @@ func (options ExportOptions) Preflight(sources []string) []error {
 }
 
 func (p Photo) Export(ctx context.Context, c *Calibration, settings Settings, options ExportOptions, stage func(string)) (string, error) {
+	return p.export(ctx, c, settings, nil, options, stage)
+}
+
+// ExportEdits replays desktop edits in Apply order on the developed source.
+func (p Photo) ExportEdits(ctx context.Context, c *Calibration, edits []Settings) (string, error) {
+	return p.export(ctx, c, Settings{}, edits, ExportOptions{}, func(string) {})
+}
+
+func Replay(ctx context.Context, base Base, edits []Settings) (image.Image, error) {
+	for _, edit := range edits {
+		out, _, err := Render(ctx, base, edit)
+		if err != nil {
+			return nil, err
+		}
+		base = Base{Image: out, Size: out.Bounds().Size()}
+	}
+	return base.Image, ctx.Err()
+}
+
+func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, edits []Settings, options ExportOptions, stage func(string)) (string, error) {
 	path, err := options.target(p.Path)
 	if err != nil {
 		return "", err
@@ -113,7 +133,12 @@ func (p Photo) Export(ctx context.Context, c *Calibration, settings Settings, op
 		return "", err
 	}
 	stage("Filtering")
-	img, _, err := render(ctx, base, settings, options.MaxEdge)
+	var img image.Image
+	if len(edits) > 0 {
+		img, err = Replay(ctx, base, edits)
+	} else {
+		img, _, err = render(ctx, base, settings, options.MaxEdge)
+	}
 	if err != nil {
 		return "", err
 	}

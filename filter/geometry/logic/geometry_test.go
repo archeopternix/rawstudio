@@ -75,3 +75,35 @@ func TestBlackFrame(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestAsymmetricBorders(t *testing.T) {
+	for _, inner := range []image.Rectangle{image.Rect(13, 19, 441, 383), image.Rect(0, 0, 457, 400), image.Rect(41, 0, 500, 400)} {
+		src := image.NewRGBA(image.Rect(0, 0, 500, 400))
+		draw.Draw(src, src.Bounds(), image.Black, image.Point{}, draw.Src)
+		draw.Draw(src, inner, image.White, image.Point{}, draw.Src)
+		f, err := Detect(context.Background(), src)
+		if err != nil || f.Rect != inner {
+			t.Errorf("want %v, got %v (%v)", inner, f.Rect, err)
+		}
+	}
+}
+
+func TestAutoStraighten(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 500, 300))
+	draw.Draw(src, src.Bounds(), image.Black, image.Point{}, draw.Src)
+	ctx := context.Background()
+	if _, ok, err := AutoStraighten(ctx, src); err != nil || ok {
+		t.Fatal("blank image", ok, err)
+	}
+	for x := 0; x < 500; x++ {
+		for y := 0; y < 300; y++ {
+			if (y+30-x/20)%60 < 30 {
+				src.Set(x, y, image.White)
+			}
+		}
+	}
+	angle, ok, err := AutoStraighten(ctx, src)
+	if err != nil || !ok || angle > -2.5 || angle < -3.2 {
+		t.Fatal(angle, ok, err)
+	}
+}

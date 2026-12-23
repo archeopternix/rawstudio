@@ -5,17 +5,16 @@ import "image"
 // GUI and Overlay use a generic component so headless processing needs no toolkit.
 type GUI[C any] interface{ Panel(Editor) C }
 type Overlay[C, V any] interface {
-	Canvas(Editor, image.Image, V) C
+	Canvas(Editor, image.Image, V, func(image.Rectangle)) C
 }
 type Editor struct {
-	Steps    []Adjustment
-	Crop     *image.Rectangle
-	Size     image.Point
-	Editing  bool
-	EditCrop func(bool)
-	Detect   func()
-	Change   func(final bool)
-	Refresh  func()
+	Steps          []Adjustment
+	Crop           *image.Rectangle
+	Size           image.Point
+	Detect         func()
+	AutoStraighten func(func(float64))
+	Change         func(final bool)
+	Refresh        func()
 }
 
 func (e Editor) Step(id string) *Adjustment {

@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"image/draw"
 	"log"
+	"math"
 
 	yui "github.com/archeopternix/goyui"
 	"github.com/archeopternix/goyui/media"
@@ -35,6 +36,9 @@ func (s *shell) confirm(question string, proceed func()) {
 }
 
 func (s *shell) closeGuard() bool {
+	if s.busy {
+		return false
+	}
 	if s.closing || !s.dirty.Get() {
 		return true
 	}
@@ -45,7 +49,7 @@ func (s *shell) closeGuard() bool {
 func (s *shell) bindKeys() {
 	key := func(name string, ctrl bool, action func()) {
 		s.app.BindShortcuts(yui.Shortcut{Key: name, Ctrl: ctrl, Press: func() {
-			if !s.exporting && !s.confirming && s.doc != nil {
+			if !s.busy && !s.exporting && !s.confirming && s.doc != nil {
 				action()
 			}
 		}})
@@ -80,7 +84,34 @@ func (s *shell) viewportSize() image.Point {
 	if s.side.Get() && !s.bypass {
 		area.X = (area.X - 8) / 2
 	}
-	return area
+	return area.Sub(image.Pt(2, 2))
+}
+
+// Each pane shares zoom and pan, but projects the pan onto its own
+// scrollable area. A cropped image can fit while the original overflows.
+type boundedView struct {
+	yui.Value[media.ViewportState]
+	source image.Image
+	area   func() image.Point
+}
+
+func limitPan(v media.ViewportState, src, box image.Point) media.ViewportState {
+	limit := func(pixels, available, offset int) int {
+		if v.Zoom <= 0 || available <= 0 {
+			return 0
+		}
+		overflow := max(0, int(math.Round(float64(pixels)*min(64, v.Zoom)))-available)
+		// Centering a negative odd difference truncates toward zero.
+		return max(overflow/2-overflow, min(overflow/2, offset))
+	}
+	v.Pan = image.Pt(limit(src.X, box.X, v.Pan.X), limit(src.Y, box.Y, v.Pan.Y))
+	return v
+}
+func (v boundedView) Get() media.ViewportState {
+	return limitPan(v.Value.Get(), v.source.Bounds().Size(), v.area())
+}
+func (v boundedView) Set(next media.ViewportState) {
+	v.Value.Set(limitPan(next, v.source.Bounds().Size(), v.area()))
 }
 
 func (s *shell) fitScale(src image.Point) float64 {
@@ -95,7 +126,8 @@ func (s *shell) viewer() yui.Component {
 		}
 		return viewport("No image open")
 	}
-	opts := media.ViewportOptions{Label: "Image preview", View: s.view, Compare: s.second, Split: s.split, MinSplit: .15, MaxSplit: .85}
+	view := boundedView{s.view, s.first.Get(), s.viewportSize}
+	opts := media.ViewportOptions{Label: "Image preview", View: view, Compare: s.second, Split: s.split, MinSplit: .15, MaxSplit: .85}
 	label := func(text string) yui.Component {
 		return yui.Expanded(yui.Box(yui.BoxStyle{Horizontal: true}, yui.Expanded(yui.Box(yui.BoxStyle{})),
 			yui.Text(text).Size(11).Bold().Helper(), yui.Expanded(yui.Box(yui.BoxStyle{}))))
@@ -106,17 +138,18 @@ func (s *shell) viewer() yui.Component {
 	} else if s.side.Get() || s.comparing.Get() && !s.cropping {
 		labels = []yui.Component{label("ORIGINAL"), label("ENHANCED")}
 	}
-	var content yui.Component = media.ImageViewport(s.first, opts)
+	content := framedViewport(s.first, opts)
 	if !s.bypass {
 		if s.cropping && !s.loading {
 			for _, p := range panels {
 				if overlay, ok := p.gui.(api.Overlay[yui.Component, yui.Value[media.ViewportState]]); ok && p.name == s.filter.Get() {
-					content = overlay.Canvas(s.editor(), s.first.Get(), s.view)
+					frame := &imageFrame{}
+					content = frame.wrap(overlay.Canvas(s.editor(), s.first.Get(), view, frame.record))
 				}
 			}
 		}
 		if s.side.Get() {
-			left := media.ImageViewport(yui.NewValue[image.Image](s.original), media.ViewportOptions{Label: "Original", View: s.view})
+			left := framedViewport(yui.NewValue[image.Image](s.original), media.ViewportOptions{Label: "Original", View: boundedView{s.view, s.original, s.viewportSize}})
 			content = yui.Box(yui.BoxStyle{Horizontal: true, Gap: 8}, yui.Expanded(left), yui.Expanded(content))
 		}
 	}
@@ -131,7 +164,7 @@ func (s *shell) toggleSplit() {
 	s.side.Set(false)
 	s.comparing.Set(!s.comparing.Get())
 	if s.cropping {
-		s.editCrop(false)
+		s.publish()
 		return
 	}
 	s.bypass = false
@@ -149,7 +182,7 @@ func (s *shell) toggleSide() {
 	s.publish()
 }
 func (s *shell) setBypass(on bool) {
-	if s.doc == nil || s.exporting || s.loading || s.bypass == on {
+	if s.busy || s.doc == nil || s.exporting || s.loading || s.bypass == on {
 		return
 	}
 	s.bypass = on
@@ -187,7 +220,7 @@ func (s *shell) publish() {
 
 	s.first.Set(first)
 	s.second.Set(second)
-	s.output.Set(s.front)
+	s.output.Set(s.doc.view.neutral)
 	if s.exporting {
 		s.app.ShowError("Preview", s.canvas.Replace(s.exportPreview()))
 	} else {
@@ -198,10 +231,7 @@ func (s *shell) publish() {
 func (s *shell) fit() { s.view.Set(media.ViewportState{}) }
 
 func (s *shell) ratio() float64 {
-	if s.first.Get() == nil {
-		return 1
-	}
-	return float64(s.doc.base.Size.X) / float64(s.original.Bounds().Dx())
+	return max(1, s.proxyScale)
 }
 
 func (s *shell) zoom(scale float64) {

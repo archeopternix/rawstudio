@@ -13,6 +13,8 @@ type Adjustment struct {
 	Amount  float64 `json:"amount,omitempty"`
 	// Nil preserves expanded quarter turns in older sidecars.
 	Autoscale *bool `json:"autoscale,omitempty"`
+	// SwapAxes keeps a quarter turn expanded before fine rotation.
+	SwapAxes bool `json:"swap_axes,omitempty"`
 }
 type Parameter struct {
 	Default  Adjustment
@@ -22,7 +24,7 @@ type Parameter struct {
 }
 
 func (p Parameter) Valid(a Adjustment) bool {
-	return a.Type == p.Default.Type && a.Amount >= p.Min && a.Amount <= p.Max && (a.Autoscale == nil || a.Type == "rotate")
+	return a.Type == p.Default.Type && a.Amount >= p.Min && a.Amount <= p.Max && (a.Type == "rotate" || (a.Autoscale == nil && !a.SwapAxes))
 }
 
 type Logic interface {

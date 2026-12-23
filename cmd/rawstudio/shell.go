@@ -2,11 +2,11 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"github.com/archeopternix/rawstudio/filter/api"
 	geo "github.com/archeopternix/rawstudio/filter/geometry/logic"
 	"image"
 	"log"
-	"reflect"
 	"time"
 
 	yui "github.com/archeopternix/goyui"
@@ -16,6 +16,7 @@ import (
 )
 
 type shell struct {
+	proxyScale                           float64
 	app                                  *yui.App
 	ctx                                  context.Context
 	calibration                          *studio.Calibration
@@ -38,6 +39,10 @@ type shell struct {
 	split                      yui.Value[float32]
 	comparing, loaded          yui.Value[bool]
 	settings                   studio.Settings
+	history                    []studio.Settings
+	names                      []string
+	busy                       bool
+	refreshHistory             func()
 	revision                   uint64
 	dirty, side                yui.Value[bool]
 	cropping                   bool
@@ -68,11 +73,11 @@ func runShell(parent context.Context, cal *studio.Calibration, memory uint64, in
 	input := yui.NewValue("")
 	picker := yui.FilePicker(app, "Open image", input)
 	s.choose = func() {
-		if !s.exporting {
+		if !s.exporting && !s.busy {
 			app.ShowError("Open image", picker.Choose())
 		}
 	}
-	defer picker.AcceptWindowDrops(func() bool { return !s.exporting && !s.confirming })()
+	defer picker.AcceptWindowDrops(func() bool { return !s.busy && !s.exporting && !s.confirming })()
 	defer input.SubscribeForever(func(path string) {
 		if path != "" {
 			input.Set("")
@@ -80,11 +85,10 @@ func runShell(parent context.Context, cal *studio.Calibration, memory uint64, in
 		}
 	})()
 	defer s.filter.SubscribeForever(func(string) {
-		if s.cropping {
-			s.editCrop(false)
-		} else {
-			s.updateControls()
+		if s.busy {
+			return
 		}
+		s.discard()
 	})()
 	app.OnCloseRequest(s.closeGuard)
 	s.bindKeys()
@@ -103,11 +107,14 @@ func runShell(parent context.Context, cal *studio.Calibration, memory uint64, in
 
 func (s *shell) route() {
 	var next yui.Component
-	if s.loading || s.confirming {
+	if s.busy || s.loading || s.confirming {
 		return
 	}
-	if s.cropping {
-		s.editCrop(false)
+	if !s.exporting {
+		s.discard()
+		s.cropping = false
+	} else {
+		s.cropping = s.filter.Get() == "Crop" && s.doc != nil && !s.doc.embedded
 	}
 	if s.exporting {
 		next = s.develop()
@@ -147,14 +154,22 @@ func (s *shell) develop() yui.Component {
 		if s.collapsed {
 			height, arrow = theme.Header, "Right"
 		}
-		items := []yui.Component{yui.Button("Undo history     0").Icon(symbol(arrow)).TextOnly().Style(yui.ButtonStyle{IconSize: 14, Gap: 8, Height: theme.Header, LabelSize: 12, Bold: true}).OnClick(func() { s.collapsed = !s.collapsed; refresh() })}
+		items := []yui.Component{yui.Button(fmt.Sprintf("Applied filters     %d", len(s.names))).Icon(symbol(arrow)).TextOnly().Style(yui.ButtonStyle{IconSize: 14, Gap: 8, Height: theme.Header, LabelSize: 12, Bold: true}).OnClick(func() { s.collapsed = !s.collapsed; refresh() })}
 		if !s.collapsed {
-			items = append(items, yui.Expanded(yui.Scroll().Padding(12).Children(yui.Text("No edits yet").Muted())))
+			rows := []yui.Component{}
+			for i, name := range s.names {
+				rows = append(rows, yui.Text(fmt.Sprintf("%d. %s", i+1, name)))
+			}
+			if len(rows) == 0 {
+				rows = append(rows, yui.Text("No edits yet").Muted())
+			}
+			items = append(items, yui.Expanded(yui.Scroll().Padding(12).Children(rows...)))
 		}
 		if err := history.Replace(yui.Box(yui.BoxStyle{Height: height, Align: yui.Stretch}, items...)); err != nil {
 			log.Print(err)
 		}
 	}
+	s.refreshHistory = refresh
 	refresh()
 	sidebar := yui.Box(yui.BoxStyle{Width: theme.Rail + theme.Panel, Align: yui.Stretch},
 		yui.Expanded(yui.Box(yui.BoxStyle{Horizontal: true}, s.rail(), s.parameters())), history)
@@ -197,7 +212,13 @@ func (s *shell) actions() yui.Component {
 			case "Bypass":
 				b.EnabledWhen(s.loaded).OnClick(func() { s.setBypass(!s.bypass) })
 			case "Crop", "Rotate":
-				b.OnClick(func() { s.filter.Set("Geometry"); s.editCrop(name == "Crop") })
+				b.OnClick(func() {
+					if name == "Rotate" {
+						s.filter.Set("Rotation")
+					} else {
+						s.filter.Set("Crop")
+					}
+				})
 			default:
 				b.Disabled(true)
 			}
@@ -222,8 +243,14 @@ func (s *shell) rail() yui.Component {
 
 func (s *shell) parameters() yui.Component {
 	s.controls = yui.NewRegion(s.parameterBody())
+
 	return yui.Box(yui.BoxStyle{Width: theme.Panel, PaddingX: 12, PaddingY: 12, Gap: 12, Align: yui.Stretch},
-		yui.TextFunc(s.filter.Get, yui.Observe(s.filter)).Bold().Size(13), yui.Separator(), yui.Expanded(yui.Scroll().Children(s.controls)))
+		yui.TextFunc(func() string {
+			if s.filter.Get() == "" {
+				return "Filters"
+			}
+			return s.filter.Get()
+		}, yui.Observe(s.filter)).Bold().Size(13), yui.Separator(), yui.Expanded(yui.Scroll().Children(s.controls)))
 }
 
 func (s *shell) parameterBody() yui.Component {
@@ -238,49 +265,89 @@ func (s *shell) parameterBody() yui.Component {
 	}
 	for _, p := range panels {
 		if p.name == s.filter.Get() {
-			return p.gui.Panel(s.editor())
+			panel := p.gui.Panel(s.editor())
+			switch p.name {
+			case "Calibration", "Noise Reduction", "Clarity", "HSL":
+				return panel
+			}
+			return yui.Box(yui.BoxStyle{Gap: 12, Align: yui.Stretch}, panel, yui.Button("Apply").Primary().OnClick(s.apply))
 		}
 	}
-	return nil
+	return yui.Text("Select a filter to edit the image.").Muted()
 }
 
 func (s *shell) editor() api.Editor {
-	return api.Editor{Steps: s.settings.Filters, Crop: &s.settings.Crop, Size: s.doc.base.Size, Editing: s.cropping, EditCrop: s.editCrop, Detect: s.detect, Change: s.change, Refresh: s.updateControls}
-}
-
-func (s *shell) editCrop(on bool) {
-	if s.doc == nil || s.doc.embedded || s.loading {
-		return
-	}
-	s.cropping = on
-	s.bypass = false
-	s.updateControls()
-	s.change(true)
+	return api.Editor{Steps: s.settings.Filters, Crop: &s.settings.Crop, Size: s.doc.size, Detect: s.detect, AutoStraighten: s.autoStraighten, Change: s.change, Refresh: s.updateControls}
 }
 
 func (s *shell) change(final bool) {
 	s.revision++
-	s.dirty.Set(!reflect.DeepEqual(s.settings, studio.Defaults()))
+	if s.cropping {
+		s.invalidate()
+		s.publish()
+		s.message.Set("Crop preview")
+		return
+	}
+	active, _ := previewSettings(s.settings, false)
+	if len(active.Filters) == 0 {
+		s.stopTimers()
+		s.invalidate()
+		s.restorePreview()
+		return
+	}
+	if s.filter.Get() == "Rotation" {
+		// Keep the interactive rotation on the draft until Apply. A timed
+		// upgrade can cancel the first frame on slower machines.
+		if final {
+			s.stopTimers()
+			s.render(true)
+		} else {
+			s.requestDraft()
+		}
+		return
+	}
 	if final {
 		s.stopTimers()
-		s.render(false)
+		s.render(true)
+		s.schedule(&s.idleTimer, 180*time.Millisecond, false)
 	} else {
 		s.adjust()
 	}
 }
 
+func (s *shell) autoStraighten(set func(float64)) {
+	s.stopTimers()
+	src := s.doc.draft.neutral
+	s.message.Set("Detecting tilt…")
+	s.submit(func(ctx context.Context) func() {
+		angle, ok, err := geo.AutoStraighten(ctx, src)
+		return func() {
+			if err != nil {
+				s.message.Set(err.Error())
+				return
+			}
+			if !ok {
+				s.message.Set("No clear tilt detected")
+				return
+			}
+			set(angle)
+		}
+	})
+}
+
 func (s *shell) detect() {
 	s.stopTimers()
 	d := s.doc
+	edits := s.history
 	s.message.Set("Detecting borders…")
 	s.submit(func(ctx context.Context) func() {
-		pixels := image.NewRGBA(image.Rectangle{Max: d.base.Size})
-		if d.base.Render(ctx, pixels, 0) != nil {
-			return nil
+		pixels, err := studio.Replay(ctx, d.source, edits)
+		if err != nil {
+			return func() { s.message.Set(err.Error()) }
 		}
 		result, err := geo.Detect(ctx, pixels)
 		return func() {
-			if s.filter.Get() != "Geometry" || s.exporting {
+			if s.filter.Get() != "Crop" || s.exporting {
 				s.message.Set("Ready")
 				return
 			}
@@ -292,8 +359,8 @@ func (s *shell) detect() {
 				s.message.Set("No black borders detected")
 				return
 			}
-			s.settings.Crop = result.Rect
-			s.editCrop(true)
+			s.settings.Crop = result.Rect.Sub(pixels.Bounds().Min)
+			s.change(true)
 		}
 	})
 }
@@ -301,7 +368,12 @@ func (s *shell) detect() {
 func (s *shell) exportPreview() yui.Component {
 	preview := viewport("No image to export")
 	if s.doc != nil {
-		preview = yui.Box(yui.BoxStyle{Surface: yui.AccentTint, PaddingX: 24, PaddingY: 24, Align: yui.Stretch}, yui.Expanded(media.ImageViewport(s.output, media.ViewportOptions{Label: "Export preview"})))
+		view := boundedView{yui.NewValue(media.ViewportState{}), s.output.Get(), func() image.Point {
+			const padding = 2 * (viewInset + 1)
+			return s.window.Sub(image.Pt(theme.Rail+theme.Panel+padding, theme.Bar+theme.Status+padding))
+		}}
+		content := framedViewport(s.output, media.ViewportOptions{Label: "Export preview", View: view})
+		preview = yui.Box(yui.BoxStyle{Surface: yui.AccentTint, PaddingX: viewInset, PaddingY: viewInset, Align: yui.Stretch}, yui.Expanded(content))
 	}
 	return preview
 }
@@ -309,8 +381,7 @@ func (s *shell) exportPreview() yui.Component {
 func (s *shell) exportPage() yui.Component {
 	s.canvas = yui.NewRegion(s.exportPreview())
 	options := yui.Box(yui.BoxStyle{Width: theme.Rail + theme.Panel, PaddingX: 16, PaddingY: 16, Gap: 16, Align: yui.Stretch},
-		yui.Text("Export settings").Bold().Size(13), yui.Separator(), yui.Text("Format").Muted(), yui.Text("Image size").Muted(),
-		yui.Text("Destination").Muted(), yui.Button("Export image").Disabled(true))
+		yui.Text("Export settings").Bold().Size(13), yui.Separator(), yui.Text("16-bit PNG · Full resolution").Muted(), yui.Text("Export folder beside the source").Muted(), yui.Button("Export image").Disabled(s.doc == nil || s.doc.embedded).OnClick(s.exportImage))
 	return yui.Box(yui.BoxStyle{Align: yui.Stretch}, bar(yui.Button("Back").OnClick(s.route), yui.Text("Export").Bold()),
 		yui.Expanded(yui.Box(yui.BoxStyle{Horizontal: true}, yui.Expanded(s.canvas), options)), s.status())
 }

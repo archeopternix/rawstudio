@@ -19,9 +19,11 @@ Run `.\rawstudio.exe` with an optional image path. Use Ctrl+O or drop a file to 
 
 **Side by side** shows the original and enhanced image with shared pan and zoom. Each pane fits independently. **Split** aligns both layers using the same geometry. Drag the divider or double-click to center it. Toggle the active mode off for a single preview. Scroll to zoom, drag to pan, use Ctrl+0 to fit or Ctrl+1 for native scale. Hold backslash to bypass edits. Preview detail is limited to the proxy resolution.
 
-In **Geometry**, choose **Detect black borders** or **Edit crop**. Drag corners to keep proportions, edge handles to change one dimension, or the interior to move. Choose **Finish crop** to apply rotation and flips to the selection. Enter a clockwise angle in degrees and press Enter, or use the slider and 0.01° buttons. **Autoscale** trims empty corners while preserving proportions.
+Adjustments appear temporarily on a downscaled image. Choose **Apply** to commit the current filter and start the next edit. **Reset** clears the current adjustment. Switching panels or entering Export discards uncommitted changes.
 
-Each [filter module](filter/) separates GoYUI controls from processing logic through [shared interfaces](filter/api/). Desktop edits stay in memory and cannot yet be saved or exported.
+In **Crop**, choose **Detect black borders** or drag the frame. Corners keep proportions, edge handles change one dimension, and dragging inside moves the frame. In **Rotation**, use the curved arrows for quarter turns or enter an angle from −180° to +180° and press Enter. The fine slider adjusts the angle by up to 5° in either direction. **Auto Straighten** estimates tilt from the last applied image. Review or refine the correction before choosing **Apply**. Autoscale trims empty corners for fine rotations.
+
+Each [filter module](filter/) separates GoYUI controls from processing logic through [shared interfaces](filter/api/). Desktop history stays in memory. **Export image** replays applied filters in order at full resolution and writes a 16-bit PNG and metadata to the Export folder beside the source. Existing files are protected.
 
 ## Command-line export
 

@@ -21,6 +21,8 @@ var panels = []struct {
 	short, name string
 	gui         api.GUI[yui.Component]
 }{
+	{"Crop", "Crop", geometry.CropPanel{}},
+	{"Rotate", "Rotation", geometry.RotationPanel{Left: symbol("Turn left"), Right: symbol("Turn right")}},
 	{"WB", "White Balance", whitebalance.Panel{}},
 	{"Exposure", "Exposure", exposure.Panel{}},
 	{"Tone", "Tone", tone.Panel{}},
@@ -31,6 +33,5 @@ var panels = []struct {
 	{"Sharpen", "Sharpening", sharpening.Panel{}},
 	{"Noise", "Noise Reduction", noise.Panel{}},
 	{"Effects", "Effects", effects.Panel{}},
-	{"Geometry", "Geometry", geometry.Panel{}},
 	{"Calibrate", "Calibration", calibration.Panel{}},
 }

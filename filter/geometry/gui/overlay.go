@@ -11,23 +11,26 @@ import (
 	"github.com/gogpu/ui/widget"
 	"golang.org/x/image/draw"
 	"image"
+	"image/color"
 	"math"
 )
 
 type overlay struct {
 	*primitives.ImageWidget
 	editor               api.Editor
+	record               func(image.Rectangle)
 	src                  image.Image
 	view                 yui.Value[media.ViewportState]
 	frame, clip, initial image.Rectangle
+	background           *image.RGBA
 	raster               *image.RGBA
 	start, handle, pan   image.Point
 	dragging, panning    bool
 }
 
-func (Panel) Canvas(e api.Editor, src image.Image, view yui.Value[media.ViewportState]) yui.Component {
+func (CropPanel) Canvas(e api.Editor, src image.Image, view yui.Value[media.ViewportState], record func(image.Rectangle)) yui.Component {
 	return yui.Native(func() widget.Widget {
-		return &overlay{ImageWidget: primitives.Image(nil).Alt("Crop frame"), editor: e, src: src, view: view}
+		return &overlay{ImageWidget: primitives.Image(nil).Alt("Crop frame"), editor: e, src: src, view: view, record: record}
 	})
 }
 
@@ -75,19 +78,24 @@ func (o *overlay) Draw(_ widget.Context, c widget.Canvas) {
 	if clip.Empty() {
 		return
 	}
+	o.record(clip)
 	if f != o.frame || clip != o.clip {
 		o.frame, o.clip = f, clip
-		o.raster = image.NewRGBA(image.Rectangle{Max: clip.Size()})
-		draw.ApproxBiLinear.Scale(o.raster, f.Sub(clip.Min), o.src, o.src.Bounds(), draw.Src, nil)
+		o.background = image.NewRGBA(image.Rectangle{Max: clip.Size()})
+		draw.ApproxBiLinear.Scale(o.background, f.Sub(clip.Min), o.src, o.src.Bounds(), draw.Src, nil)
 	}
+	// Composite in one bitmap because the GPU can batch images separately from rectangles.
+	o.raster = image.NewRGBA(o.background.Bounds())
+	copy(o.raster.Pix, o.background.Pix)
 	offset := point(o.Bounds().Min)
 	c.PushClip(o.Bounds())
 	defer c.PopClip()
 	p := offset.Add(clip.Min)
-	c.DrawImage(o.raster, geometry.Pt(float32(p.X), float32(p.Y)))
+
 	fill := func(x, y, w, h int, col widget.Color) {
 		if w > 0 && h > 0 {
-			c.DrawRect(geometry.NewRect(float32(x+offset.X), float32(y+offset.Y), float32(w), float32(h)), col)
+			rect := image.Rect(x, y, x+w, y+h).Sub(clip.Min)
+			draw.Draw(o.raster, rect, image.NewUniform(color.NRGBA{R: uint8(col.R * 255), G: uint8(col.G * 255), B: uint8(col.B * 255), A: uint8(col.A * 255)}), image.Point{}, draw.Over)
 		}
 	}
 	r := logic.Map(o.selection(), o.editor.Size, f)
@@ -101,14 +109,15 @@ func (o *overlay) Draw(_ widget.Context, c widget.Canvas) {
 		if i == 1 || i == 2 {
 			col.A = .45
 		}
-		fill(r.Min.X+i*r.Dx()/3, r.Min.Y, 1, r.Dy(), col)
-		fill(r.Min.X, r.Min.Y+i*r.Dy()/3, r.Dx(), 1, col)
+		fill(r.Min.X+i*(r.Dx()-1)/3, r.Min.Y, 1, r.Dy(), col)
+		fill(r.Min.X, r.Min.Y+i*(r.Dy()-1)/3, r.Dx(), 1, col)
 	}
 	for _, h := range handles {
 		p := location(r, h)
 		fill(p.X-5, p.Y-5, 11, 11, widget.Color{A: .8})
 		fill(p.X-4, p.Y-4, 9, 9, widget.ColorWhite)
 	}
+	c.DrawImage(o.raster, geometry.Pt(float32(p.X), float32(p.Y)))
 }
 func (o *overlay) Event(ctx widget.Context, e event.Event) bool {
 	v := o.view.Get()

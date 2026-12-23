@@ -9,6 +9,9 @@ import (
 	"github.com/archeopternix/rawstudio/filter/api"
 	"github.com/archeopternix/rawstudio/internal/studio"
 	"image"
+	"image/png"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -89,5 +92,132 @@ func TestComparisonSnapshot(t *testing.T) {
 	enhanced, aligned = previewSettings(s, true)
 	if len(enhanced.Filters) != 1 || !enhanced.Crop.Empty() || !aligned.Crop.Empty() || len(aligned.Filters) > 0 {
 		t.Fatal("crop editing must expose the full source")
+	}
+}
+
+func TestAppliedSequence(t *testing.T) {
+	ctx := context.Background()
+	src := image.NewRGBA(image.Rect(0, 0, 240, 160))
+	base := studio.Base{Image: src, Size: src.Bounds().Size()}
+	turn := studio.Settings{Filters: []studio.Adjustment{{Type: "rotate", Enabled: true, Amount: 90}}}
+	crop := studio.Settings{Crop: image.Rect(10, 20, 150, 210)}
+	edits := []studio.Settings{turn, crop, turn}
+	size := base.Size
+	for _, edit := range edits {
+		size = editedSize(size, edit)
+	}
+	out, err := studio.Replay(ctx, base, edits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if size != image.Pt(190, 140) || out.Bounds().Size() != size || src.Bounds().Size() != base.Size {
+		t.Fatal(size, out.Bounds(), src.Bounds())
+	}
+}
+
+func BenchmarkRotation(b *testing.B) {
+	for _, tc := range []struct {
+		name string
+		size image.Point
+	}{{"view", image.Pt(2560, 1707)}, {"draft", image.Pt(1024, 683)}} {
+		b.Run(tc.name, func(b *testing.B) {
+			base := studio.Base{Image: image.NewRGBA(image.Rectangle{Max: tc.size}), Size: image.Pt(6000, 4000)}
+			edit := studio.Settings{Filters: []studio.Adjustment{{Type: "rotate", Enabled: true, Amount: 7.25}}}
+			for b.Loop() {
+				if _, err := process(context.Background(), base, edit); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func TestFullResolutionExport(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "source.png")
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = png.Encode(file, image.NewRGBA(image.Rect(0, 0, 3000, 200))); err != nil {
+		t.Fatal(err)
+	}
+	if err = file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	photo, err := studio.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := []studio.Settings{{Filters: []studio.Adjustment{{Type: "rotate", Enabled: true, Amount: 90}}}, {Crop: image.Rect(5, 20, 190, 2980)}}
+	out, err := photo.ExportEdits(ctx, nil, history)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	cfg, err := png.DecodeConfig(f)
+	if err != nil || cfg.Width != 185 || cfg.Height != 2960 {
+		t.Fatal(cfg, err)
+	}
+}
+
+func TestFineRotationAfterQuarterTurn(t *testing.T) {
+	size := image.Pt(240, 160)
+	base := studio.Base{Image: image.NewRGBA(image.Rectangle{Max: size}), Size: size}
+	for _, angle := range []float64{-92, 89, 90} {
+		edit := studio.Settings{Filters: []studio.Adjustment{{Type: "rotate", Enabled: true, Amount: angle, SwapAxes: true}}}
+		out, err := studio.Replay(context.Background(), base, []studio.Settings{edit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := out.Bounds().Size()
+		if got != editedSize(size, edit) || got.Y <= got.X {
+			t.Fatal(angle, got)
+		}
+	}
+}
+
+func TestPanLimits(t *testing.T) {
+	box := image.Pt(500, 400)
+	for _, tc := range []struct{ src, want image.Point }{
+		{image.Pt(300, 200), image.Point{}},
+		{image.Pt(500, 400), image.Point{}},
+		{image.Pt(601, 200), image.Pt(50, 0)},
+		{image.Pt(300, 501), image.Pt(0, -51)},
+		{image.Pt(700, 600), image.Pt(100, -100)},
+	} {
+		v := media.ViewportState{Zoom: 1, Pan: image.Pt(999, -999)}
+		if got := limitPan(v, tc.src, box); got.Pan != tc.want {
+			t.Fatal(tc, got)
+		}
+		v.Zoom = 0
+		if got := limitPan(v, tc.src, box); got.Pan != (image.Point{}) {
+			t.Fatal("fit", got)
+		}
+	}
+}
+
+func TestZoomAfterCropAndRotation(t *testing.T) {
+	pixels := func(w, h int) *image.RGBA { return image.NewRGBA(image.Rect(0, 0, w, h)) }
+	d := &document{source: studio.Base{Image: pixels(800, 600)}, pristine: pixels(400, 300), size: image.Pt(300, 500)}
+	d.view.neutral = pixels(150, 250)
+	d.draft.neutral = pixels(75, 125)
+	s := shell{doc: d, view: yui.NewValue(media.ViewportState{})}
+	s.swapPreview(d.pristine, d.view.neutral, d.view.neutral)
+	s.zoom(1)
+	if s.view.Get().Zoom != 2 {
+		t.Fatal(s.view.Get())
+	}
+	s.swapPreview(d.draft.neutral, d.draft.neutral, d.draft.neutral)
+	if s.view.Get().Zoom != 4 {
+		t.Fatal(s.view.Get())
+	}
+	s.swapPreview(d.pristine, d.view.neutral, d.view.neutral)
+	if s.view.Get().Zoom != 2 {
+		t.Fatal(s.view.Get())
 	}
 }

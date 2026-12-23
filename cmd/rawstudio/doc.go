@@ -4,7 +4,8 @@
 // # Desktop workflow
 //
 // Open one image with Ctrl+O, drag and drop, or a command-line path.
-// Exposure edits stay in memory and are unavailable to headless export.
+// Apply commits the active filter to in-memory history. Desktop export replays
+// that history on the full-resolution image. Headless export uses saved settings.
 //
 // # Headless workflow
 //

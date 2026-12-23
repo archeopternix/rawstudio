@@ -25,7 +25,7 @@ type Operation struct {
 var operations = map[string]Operation{}
 
 func init() {
-	for _, l := range []api.Logic{whitebalance.Filter{}, exposure.Filter{}, tone.Filter{}, tonecurve.Filter{}, color.Filter{}, clarity.Filter{}, hsl.Filter{}, sharpening.Filter{}, noise.Filter{}, effects.Filter{}, geometry.Filter{}, calibration.Filter{}} {
+	for _, l := range []api.Logic{whitebalance.Filter{}, exposure.Filter{}, tone.Filter{}, tonecurve.Filter{}, color.Filter{}, clarity.Filter{}, hsl.Filter{}, sharpening.Filter{}, noise.Filter{}, effects.Filter{}, geometry.CropFilter{}, geometry.RotationFilter{}, calibration.Filter{}} {
 		for _, p := range l.Parameters() {
 			if _, ok := operations[p.Default.Type]; ok {
 				panic("duplicate filter " + p.Default.Type)
