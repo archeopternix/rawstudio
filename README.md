@@ -135,6 +135,24 @@ This example describes the pinned decoder's LX15 reference capture. Use the valu
 
 One worker runs previews and exports. The app accepts up to 25 megapixels for RAW, JPEG and PNG, or 6144 × 4096 for Photo CD. The source file limit is 128 MiB. The desktop reserves up to 64 MiB for cached history frames in addition to the current image and display proxies. See the [desktop architecture](cmd/rawstudio/doc.go) for rendering and history details. `-raw-memory-mib` sets the RAW developer's working allocation limit (512 MiB by default). Decoder buffers, RGB filters and the desktop have additional memory costs. The desktop never substitutes an embedded JPEG for RAW sensor data. TIFF export and slide-session calibration remain in the [concept backlog](docs/GoRAW-Studio-Redesign-Concept.md).
 
+### Photo CD colour validation
+
+Click **Image Info** in the status bar after opening a PCD. In Develop, finish the active preview before changing the source profile, experimental highlight compression or levels. Apply reprocesses the original and replays the applied edits. Save editable project metadata on export to preserve these choices. Older projects retain standard 16-bit sRGB D65 rendering.
+
+The default is standard conversion with no extra compression or levels. Auto uses the decoder's film recommendation. This build has no ICC provider or Kodak files, so profile requests fall back to standard conversion with a warning. Image Info distinguishes the selected profile from the effective one. Experimental compression is the decoder's peak-based curve.
+
+Run the same import settings in the editor, with `-export`, or in a JSON comparison.
+
+```powershell
+.\rawstudio.exe -pcd-profile auto -pcd-highlights -pcd-levels limited IMG0001.PCD
+.\rawstudio.exe -pcd-reference IMG0001.jpg -pcd-highlights -pcd-levels limited IMG0001.PCD
+.\rawstudio.exe -pcd-reference reference.png finished.png
+```
+
+Levels use gamma 1. On a 0–255 scale, `limited` maps 11 and 159 to 1 and 207, extrapolating before clipping. `full` maps them to 0 and 255. Both operate on 16-bit channels before regular edits. These anchors are specific to the example scan.
+
+Comparison selects a native PCD level matching the reference dimensions. It measures the import directly, without sidecar edits. To validate final edits, supply the exported JPEG or PNG as input. Use opaque sRGB images with matching dimensions, orientation and framing. The report includes rounded brightness percentiles (0.299 R + 0.587 G + 0.114 B), mean channels, red/blue ratio, pixel counts with any channel at either endpoint, and half the sum of absolute differences between normalized brightness histograms. Zero distance means identical histograms. Endpoint counts cannot establish raw clipping.
+
 ## Dependencies and validation
 
 The pinned revisions are recorded in `go.mod` and `go.sum`. GoYUI supplies desktop widgets, rawdecode supplies RAW identification and sensor decode, rawdevelop supplies calibrated development, and photofilters supplies typed RGB adjustments and analysis. Rawdevelop and go-pcddecode declare GPL-2.0-only, rawdecode ships the GPL version 2 license text, and GoYUI and photofilters use MIT. Settings use the [MIT-licensed go-yaml parser](https://pkg.go.dev/github.com/goccy/go-yaml@v1.19.2). Custom camera profiles and RAW fixtures are supplied locally because redistribution rights vary by file.

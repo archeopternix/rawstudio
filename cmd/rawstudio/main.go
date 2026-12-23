@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 
+	pcd "github.com/archeopternix/go-pcddecode"
 	"github.com/archeopternix/rawstudio/internal/studio"
 )
 
@@ -30,7 +32,15 @@ func run() error {
 	project := flag.String("project", "", "writable project folder for sidecars")
 	preset := flag.String("export-preset", "", "export preset YAML file")
 	rawMemory := flag.Uint64("raw-memory-mib", 512, "RAW development working allocation limit in MiB")
+	profile := flag.String("pcd-profile", "standard", "Photo CD source profile (standard, auto or profile name)")
+	highlights := flag.Bool("pcd-highlights", false, "enable experimental Photo CD highlight compression")
+	levels := flag.String("pcd-levels", "none", "Photo CD levels (none, limited or full)")
+	reference := flag.String("pcd-reference", "", "compare one PCD or exported image with a JPEG/PNG reference and print JSON")
 	flag.Parse()
+	colour := studio.PCDSettings{Profile: pcd.Profile(*profile), Experimental: *highlights, Levels: *levels}
+	if err := colour.Validate(); err != nil {
+		return err
+	}
 	if *rawMemory < 1 || *rawMemory > 4096 {
 		return errors.New("RAW development allocation limit must be between 1 and 4096 MiB")
 	}
@@ -69,8 +79,20 @@ func run() error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
+	if *reference != "" {
+		if *headless || flag.NArg() != 1 {
+			return errors.New("-pcd-reference requires one input without -export")
+		}
+		report, err := studio.ComparePCD(ctx, flag.Arg(0), *reference, colour)
+		if err != nil {
+			return err
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(report)
+	}
 	if !*headless {
-		return runShell(ctx, c, rawWorkingBytes, flag.Args())
+		return runShell(ctx, c, rawWorkingBytes, flag.Args(), colour)
 	}
 	if flag.NArg() == 0 {
 		return errors.New("pass at least one source path with -export")
@@ -88,6 +110,9 @@ func run() error {
 		photo, err := studio.Open(ctx, path)
 		if err == nil {
 			photo.ProjectDirectory = *project
+			if photo.RGB == "pcd" {
+				photo.PCD = colour
+			}
 			photo.RawWorkingBytes = rawWorkingBytes
 			cal := c
 			if cal == nil {

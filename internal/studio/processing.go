@@ -44,6 +44,8 @@ type Photo struct {
 	Info             rawdecode.Info
 	RGB              string
 	PCDSize          image.Point
+	PCD              PCDSettings
+	PCDProvider      *pcd.TransformProvider
 }
 
 func Open(ctx context.Context, path string) (Photo, error) {
@@ -136,6 +138,7 @@ func (p Photo) checkSource() error {
 func (p Photo) CheckSource() error { return p.checkSource() }
 
 type Base struct {
+	PCD        *PCDInfo
 	Image      image.Image
 	Size       image.Point
 	Embedded   bool
@@ -166,7 +169,7 @@ func (p Photo) develop(ctx context.Context, c *Calibration, settings Settings, f
 		return Base{}, err
 	}
 	if p.RGB == "pcd" {
-		result, err := pcd.DecodeFile(ctx, p.Path, pcd.Options{})
+		result, err := p.decodePCD(ctx, pcd.Auto)
 		if err != nil {
 			return Base{}, fmt.Errorf("decode Photo CD: %w", err)
 		}
@@ -174,7 +177,7 @@ func (p Photo) develop(ctx context.Context, c *Calibration, settings Settings, f
 		if p.PCDSize != (image.Point{}) && p.PCDSize != size {
 			return Base{}, errors.New("Photo CD resolution changed. Check the companion files and reopen the source")
 		}
-		base := Base{Image: result.Image, Size: size, Warnings: result.Warnings, Resolution: result.Resolution.String()}
+		base := Base{Image: result.Image, Size: size, Warnings: result.Warnings, Resolution: result.Resolution.String(), PCD: p.pcdInfo(result)}
 		if downsample {
 			base.Image = DisplayImage(result.Image)
 		}

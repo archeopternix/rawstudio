@@ -13,6 +13,7 @@ import (
 )
 
 type document struct {
+	colourChanged bool
 	openPath      string
 	exportOptions *studio.ExportOptions
 	photo         studio.Photo
@@ -37,6 +38,7 @@ func (s *shell) decode(ctx context.Context, photo studio.Photo, calibration *stu
 	}
 	if photo.RGB == "pcd" {
 		photo.PCDSize = base.Size
+		photo.PCD = base.PCD.Settings
 	}
 	return canvasDocument(ctx, photo, base, area)
 }
@@ -130,7 +132,8 @@ func (s *shell) loadDocument(req openRequest) {
 			s.bypass = false
 			s.split.Set(.5)
 			s.settings = studio.Defaults()
-			s.dirty.Set(false)
+			d.colourChanged = req.reprocess != nil
+			s.dirty.Set(d.colourChanged)
 			s.history = result.history
 			s.export = nil
 			s.refreshHistory()
@@ -149,7 +152,7 @@ func (s *shell) loadDocument(req openRequest) {
 				info += fmt.Sprintf("   f/%.1f", m.Aperture)
 			}
 			if d.photo.RGB == "pcd" {
-				info += "   Photo CD " + d.source.Resolution
+				info += "   Photo CD " + d.source.Resolution + "   ·   Image Info"
 				if len(d.source.Warnings) > 0 {
 					result.notice += " · " + d.source.Warnings[0]
 				}

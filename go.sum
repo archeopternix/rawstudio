@@ -1,5 +1,7 @@
 github.com/archeopternix/go-pcddecode v0.0.0-20261204161937-847a02fb1d61 h1:m1+8vQYKP1sLUjCDKeaToy4T5+APh2XbZHh8jwSXdD8=
 github.com/archeopternix/go-pcddecode v0.0.0-20261204161937-847a02fb1d61/go.mod h1:nZJCPPPE7M/e4VCXC2ME3C+TJNEz5o4XiK/zBzOxPRk=
+github.com/archeopternix/go-pcddecode v0.0.1 h1:cIGA57h62uQBmo/66gM/NJdMlzJuXtXkmMaVI6bjgSs=
+github.com/archeopternix/go-pcddecode v0.0.1/go.mod h1:nZJCPPPE7M/e4VCXC2ME3C+TJNEz5o4XiK/zBzOxPRk=
 github.com/archeopternix/go-photofilters v0.0.0-20261210192908-b8e41b9f4922 h1:YxV5e12/sfZVo1tBrduxCzOQOzM++nFyjPcPQzaUz4M=
 github.com/archeopternix/go-photofilters v0.0.0-20261210192908-b8e41b9f4922/go.mod h1:BRNhVdepzBEBjWxJ7niOvT6P9NL+Dxzt0miEhYCQtXE=
 github.com/archeopternix/go-photofilters v0.0.1 h1:0n9lW+xRtxB68esMrnfP75whdRscrvNDbULkbQi17aU=

@@ -33,6 +33,7 @@ type Project struct {
 	Relative        string        `json:"relative_source,omitempty"`
 	Bytes           int64         `json:"source_bytes"`
 	PCDSize         *image.Point  `json:"pcd_size,omitempty"`
+	PCD             *PCDSettings  `json:"pcd_colour,omitempty"`
 	CalibrationPath string        `json:"calibration_path,omitempty"`
 	CalibrationID   string        `json:"calibration_id,omitempty"`
 	History         []ProjectStep `json:"history"`
@@ -61,6 +62,11 @@ func (p *Project) UnmarshalJSON(data []byte) error {
 }
 
 func (p *Project) validate() error {
+	if p.PCD != nil {
+		if err := p.PCD.Validate(); err != nil {
+			return err
+		}
+	}
 	if p.Schema != projectSchema {
 		return fmt.Errorf("unsupported project schema %d", p.Schema)
 	}
@@ -156,6 +162,7 @@ func (p Photo) ExportProject(ctx context.Context, c *Calibration, steps []Projec
 	project := &Project{Schema: projectSchema, Application: "GoRAW Studio 2.0", Source: p.Path, Relative: filepath.ToSlash(relative), Bytes: p.Identity.Size, History: steps, Cursor: cursor, Export: o}
 	if p.RGB == "pcd" {
 		project.PCDSize = &p.PCDSize
+		project.PCD = &p.PCD
 	}
 	if c != nil && p.RGB == "" {
 		project.CalibrationID = c.ID

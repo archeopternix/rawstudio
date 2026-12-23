@@ -213,7 +213,7 @@ func (s *shell) commitFrame(ctx context.Context, f frameState, commit func() str
 		s.settings = studio.Defaults()
 		s.previewed = false
 		s.showSource.Set(false)
-		s.dirty.Set(s.history.cursor > 0 || s.history.cursor == 0 && len(s.history.baseline) > 0)
+		s.dirty.Set(d.colourChanged || s.history.cursor > 0 || s.history.cursor == 0 && len(s.history.baseline) > 0)
 		s.bypass, s.cropping = false, false
 		s.filter.Set("")
 		s.swapPreview(d.pristine, f.aligned, f.output)

@@ -161,6 +161,10 @@ func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, ed
 		return "", err
 	}
 	stage("Filtering")
+	if project != nil && base.PCD != nil {
+		project.PCD = &base.PCD.Settings
+		project.PCDSize = &base.Size
+	}
 	var img image.Image
 	if progress != nil {
 		img, err = replay(ctx, base, edits, progress)
@@ -206,6 +210,9 @@ func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, ed
 			metadata["project"] = project
 		}
 		metadata["source_filename"] = filepath.Base(p.Path)
+		if base.PCD != nil {
+			metadata["pcd_colour"] = base.PCD
+		}
 		metadata["source_sha256"] = p.Identity.SHA256
 		metadata["camera_make"] = p.Info.Metadata.Make
 		metadata["camera_model"] = p.Info.Metadata.Model

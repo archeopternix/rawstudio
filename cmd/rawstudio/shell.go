@@ -16,6 +16,7 @@ import (
 )
 
 type shell struct {
+	pcd                                  studio.PCDSettings
 	exports                              exportQueue
 	queueControls                        *yui.Region
 	exportStatus                         yui.Value[string]
@@ -63,7 +64,7 @@ type shell struct {
 	exporting, collapsed        bool
 }
 
-func runShell(parent context.Context, cal *studio.Calibration, memory uint64, initial []string) error {
+func runShell(parent context.Context, cal *studio.Calibration, memory uint64, initial []string, colour studio.PCDSettings) error {
 	app := yui.NewDesktop("GoRAW Studio", theme.WindowWidth, theme.WindowHeight, theme.MinWidth, theme.MinHeight)
 	if err := app.UseAppearance(theme.Dark()); err != nil {
 		return err
@@ -75,6 +76,7 @@ func runShell(parent context.Context, cal *studio.Calibration, memory uint64, in
 		view: yui.NewValue(media.ViewportState{}), split: yui.NewValue(float32(.5)), comparing: yui.NewValue(true), loaded: yui.NewValue(false),
 		filename: yui.NewValue("Untitled"), details: yui.NewValue("Develop"), message: yui.NewValue("Ready")}
 	s.exportStatus = yui.NewValue("")
+	s.pcd = colour
 	s.exports.post = s.post
 	s.exportProgress = yui.NewValue(float64(0))
 	go s.worker()
@@ -164,7 +166,7 @@ func bar(children ...yui.Component) yui.Component {
 
 func (s *shell) status() yui.Component {
 	return yui.Box(yui.BoxStyle{Height: theme.Status, PaddingX: 16, PaddingY: 4, Horizontal: true, Gap: 16},
-		yui.Expanded(yui.TextFunc(s.details.Get, yui.Observe(s.details)).Size(11).Helper()),
+		yui.Expanded(yui.TextFunc(s.details.Get, yui.Observe(s.details)).Size(11).Helper().OnActivate(s.pcdDialog)),
 		yui.TextFunc(s.message.Get, yui.Observe(s.message)).Size(11).MiddleEllipsis(),
 		s.exportSpinner(), yui.TextFunc(s.exportStatus.Get, yui.Observe(s.exportStatus)).Size(11).MiddleEllipsis(),
 		yui.TextFunc(s.zoomLabel, yui.Observe(s.view), yui.Observe(s.first), yui.Observe(s.second), yui.Observe(s.split), yui.Observe(s.output)).Size(11).OnActivate(s.cycleZoom))

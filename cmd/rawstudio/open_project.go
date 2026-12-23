@@ -14,6 +14,7 @@ import (
 )
 
 type openRequest struct {
+	reprocess                                 *pcdReprocess
 	path, source, calibration, approvedDigest string
 	area                                      image.Point
 }
@@ -71,7 +72,10 @@ func (s *shell) readDocument(ctx context.Context, req openRequest) (openedDocume
 	var meta *studio.ProjectMetadata
 	var photo studio.Photo
 	var err error
-	if strings.HasSuffix(strings.ToLower(req.path), ".metadata.json") {
+	if req.reprocess != nil {
+		photo = req.reprocess.photo
+		meta = &studio.ProjectMetadata{Project: &req.reprocess.history}
+	} else if strings.HasSuffix(strings.ToLower(req.path), ".metadata.json") {
 		meta, err = studio.ReadProject(req.path)
 		if err != nil {
 			return result, err
@@ -103,8 +107,14 @@ func (s *shell) readDocument(ctx context.Context, req openRequest) (openedDocume
 		if meta.Project != nil && meta.Project.PCDSize != nil {
 			photo.PCDSize = *meta.Project.PCDSize
 		}
+		if meta.Project != nil && meta.Project.PCD != nil {
+			photo.PCD = *meta.Project.PCD
+		}
 	} else {
 		photo, err = studio.Open(ctx, req.path)
+		if photo.RGB == "pcd" {
+			photo.PCD = s.pcd
+		}
 		if err != nil {
 			return result, err
 		}
@@ -158,6 +168,9 @@ func (s *shell) readDocument(ctx context.Context, req openRequest) (openedDocume
 	}
 	result.history = h
 	d.exportOptions = &p.Export
+	if req.reprocess != nil {
+		d.exportOptions = req.reprocess.options
+	}
 	result.notice = fmt.Sprintf("Restored %d of %d edits", p.Cursor, len(p.History))
 	return result, nil
 }
