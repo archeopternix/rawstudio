@@ -64,12 +64,13 @@ func (s *shell) calculate(label string, run func(context.Context) func()) {
 	generation := s.generation
 	var overlay *processingOverlay
 	delay := time.AfterFunc(150*time.Millisecond, func() {
-		s.app.Post(s.ctx, func() {
+		s.post(s.ctx, func() {
 			if generation != s.generation || s.endActivity == nil {
 				return
 			}
 			s.busy = true
 			overlay = newProcessingOverlay(label)
+			overlay.cancelExport = s.cancelExport
 			overlay.started = time.Now()
 			s.app.Context().OverlayManager().PushOverlay(overlay, nil)
 		})
@@ -104,7 +105,7 @@ func (s *shell) runBusy(label string, work func(context.Context) (func(), error)
 		return func() {
 			if err != nil {
 				s.message.Set(err.Error())
-				s.app.ShowError(label, err)
+				s.showError(label, err)
 				return
 			}
 			s.committing = true
@@ -145,7 +146,7 @@ func (s *shell) apply() {
 	d := s.doc
 	edit, geometry := previewSettings(s.settings, false)
 	if len(edit.Filters) == 0 && edit.Crop.Empty() {
-		s.message.Set("No changes to apply")
+		s.warning("No changes to apply")
 		return
 	}
 	name := s.filter.Get()

@@ -24,11 +24,11 @@ func (s *shell) analyzeColor(kind string) {
 				return
 			}
 			if err != nil {
-				s.message.Set(err.Error())
+				s.processingError(err)
 				return
 			}
 			if !ok {
-				s.message.Set("No reliable neutral tones found")
+				s.warning("No reliable neutral tones found")
 				return
 			}
 			edit := api.Adjustment{Type: kind, Enabled: true}
@@ -55,7 +55,7 @@ func (s *shell) analyzeColor(kind string) {
 			s.updateControls()
 			s.change(true)
 			if notice != "" {
-				s.message.Set(notice)
+				s.warning(notice)
 			}
 		}
 	})

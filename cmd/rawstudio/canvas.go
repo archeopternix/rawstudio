@@ -43,7 +43,7 @@ func (s *shell) scheduleResize() {
 	}
 	var timer *time.Timer
 	timer = time.AfterFunc(180*time.Millisecond, func() {
-		s.app.Post(s.ctx, func() {
+		s.post(s.ctx, func() {
 			if s.resizeTimer == timer {
 				s.resizeTimer = nil
 				s.checkResize()
@@ -86,7 +86,7 @@ func (s *shell) checkResize() {
 		return func() {
 			if err != nil {
 				d.area = area
-				s.message.Set(err.Error())
+				s.processingError(err)
 				return
 			}
 			next.openPath, next.exportOptions = d.openPath, d.exportOptions
@@ -164,14 +164,14 @@ func (s *shell) inspect(scale float64) {
 		var err error
 		for _, edit := range edits {
 			if f, err = f.apply(ctx, edit); err != nil {
-				return func() { s.message.Set(err.Error()) }
+				return func() { s.processingError(err) }
 			}
 		}
 		view := &inspection{pristine: original, before: f.output, aligned: f.aligned, front: f.output}
 		if len(active.Filters) > 0 {
 			view.front, err = process(ctx, studio.Base{Image: f.output, Size: f.size}, active)
 			if err != nil {
-				return func() { s.message.Set(err.Error()) }
+				return func() { s.processingError(err) }
 			}
 		}
 		view.splitBefore = splitReference(view.before, view.front)

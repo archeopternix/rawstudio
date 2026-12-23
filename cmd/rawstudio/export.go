@@ -1,9 +1,9 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,26 +18,15 @@ import (
 )
 
 type exportForm struct {
+	job                                         *exportJob
 	folder, suffix, edge, summary, path, notice yui.Value[string]
 	codec                                       yui.Value[int]
 	quality                                     yui.Value[float32]
 	resize, metadata, valid                     yui.Value[bool]
-	progress                                    yui.Value[float64]
 	body                                        *yui.Region
-	cancel                                      context.CancelFunc
 	timer                                       *time.Timer
 	revision                                    uint64
 	saved                                       string
-	lastResult                                  string
-	backEnabled                                 yui.Value[bool]
-}
-
-func (s *shell) writing() bool { return s.export != nil && s.export.cancel != nil }
-func (s *shell) cancelExport() {
-	if s.writing() {
-		s.export.cancel()
-		s.export.notice.Set("Cancelling…")
-	}
 }
 
 func (s *shell) newExportForm() *exportForm {
@@ -57,9 +46,9 @@ func (s *shell) newExportForm() *exportForm {
 		edge = defaults.MaxEdge
 	}
 	f := &exportForm{
-		backEnabled: yui.NewValue(true), folder: yui.NewValue(folder), suffix: yui.NewValue(defaults.Suffix), edge: yui.NewValue(strconv.Itoa(edge)),
+		folder: yui.NewValue(folder), suffix: yui.NewValue(defaults.Suffix), edge: yui.NewValue(strconv.Itoa(edge)),
 		codec: yui.NewValue(codec), quality: yui.NewValue(float32(max(1, defaults.Quality))), resize: yui.NewValue(defaults.MaxEdge > 0), metadata: yui.NewValue(!defaults.Private),
-		valid: yui.NewValue(false), progress: yui.NewValue(float64(0)), summary: yui.NewValue(""), path: yui.NewValue(""), notice: yui.NewValue(""),
+		valid: yui.NewValue(false), summary: yui.NewValue(""), path: yui.NewValue(""), notice: yui.NewValue(""),
 	}
 	for _, v := range []yui.Value[string]{f.folder, f.suffix, f.edge} {
 		v.SubscribeForever(func(string) { s.validateExport(f) })
@@ -101,9 +90,10 @@ func checkDestination(source string, o studio.ExportOptions) error {
 }
 
 func (s *shell) validateExport(f *exportForm) {
-	if s.doc == nil || f.cancel != nil {
+	if s.doc == nil {
 		return
 	}
+	f.job = nil
 	f.revision++
 	rev := f.revision
 	if f.timer != nil {
@@ -111,17 +101,19 @@ func (s *shell) validateExport(f *exportForm) {
 	}
 	f.valid.Set(false)
 	f.saved = ""
-	f.lastResult = ""
+
 	source := s.doc.photo.Path
 	o, err := f.options()
 	f.path.Set("")
 	f.summary.Set("")
 	if err != nil {
+		log.Printf("[WARN] Export %s: %v", source, err)
 		f.notice.Set(err.Error())
 		return
 	}
 	path, err := o.Destination(source)
 	if err != nil {
+		log.Printf("[WARN] Export %s: %v", source, err)
 		f.notice.Set(err.Error())
 		return
 	}
@@ -139,19 +131,16 @@ func (s *shell) validateExport(f *exportForm) {
 	f.notice.Set("Checking destination…")
 	f.timer = time.AfterFunc(180*time.Millisecond, func() {
 		err := checkDestination(source, o)
-		s.app.Post(s.ctx, func() {
-			if s.export != f || rev != f.revision || f.cancel != nil {
+		s.post(s.ctx, func() {
+			if s.export != f || rev != f.revision {
 				return
 			}
 			if err != nil {
+				log.Printf("[WARN] Export %s: %v", source, err)
 				f.notice.Set(err.Error())
 				return
 			}
-			if f.lastResult != "" {
-				f.notice.Set(f.lastResult)
-			} else {
-				f.notice.Set("Ready to export")
-			}
+			f.notice.Set("Ready to export")
 			f.valid.Set(true)
 		})
 	})
@@ -167,13 +156,13 @@ func (s *shell) exportPage() yui.Component {
 			s.export = s.newExportForm()
 		}
 		f := s.export
-		back.EnabledWhen(f.backEnabled)
+
 		s.validateExport(f)
 		f.body = yui.NewRegion(s.exportControls(f))
 		body = f.body
 	}
 	options := yui.Box(yui.BoxStyle{Width: theme.Rail + theme.Panel, PaddingX: 16, PaddingY: 16, Align: yui.Stretch}, yui.Expanded(yui.Scroll().Children(body)))
-	return yui.Box(yui.BoxStyle{Align: yui.Stretch}, bar(back, yui.Text("Export").Bold()),
+	return yui.Box(yui.BoxStyle{Align: yui.Stretch}, bar(back, yui.Button("New").OnClick(s.newCanvas), yui.Text("Export").Bold()),
 		yui.Expanded(yui.Box(yui.BoxStyle{Horizontal: true}, yui.Expanded(s.canvas), options)), s.status())
 }
 
@@ -182,8 +171,8 @@ func (s *shell) exportControls(f *exportForm) yui.Component {
 		return yui.TextFunc(v.Get, yui.Observe(v)).Size(12).MiddleEllipsis()
 	}
 	items := []yui.Component{yui.Text("Export settings").Bold(), yui.Separator()}
-	refresh := func() { s.validateExport(f); s.app.ShowError("Export", f.body.Replace(s.exportControls(f))) }
-	if f.cancel == nil && f.saved == "" {
+	refresh := func() { s.validateExport(f); s.showError("Export", f.body.Replace(s.exportControls(f))) }
+	if f.saved == "" {
 		items = append(items, yui.DropdownWith("Format", "Output format", []string{"JPEG", "16-bit PNG"}, f.codec, func(int, string) { refresh() }))
 		if f.codec.Get() == 0 {
 			items = append(items, yui.TextFunc(func() string { return fmt.Sprintf("JPEG quality   %d", int(f.quality.Get())) }, yui.Observe(f.quality)), yui.Slider("JPEG quality", 1, 100, 1, f.quality, func(float32) {}))
@@ -197,15 +186,14 @@ func (s *shell) exportControls(f *exportForm) yui.Component {
 			yui.TextField("Filename suffix").Bind(f.suffix), yui.Checkbox("Save editable project metadata", f.metadata))
 	}
 	items = append(items, yui.Separator(), text(f.summary), text(f.path), text(f.notice))
-	switch {
-	case f.cancel != nil:
-		items = append(items, yui.ProgressBar(f.progress), yui.Button("Cancel").OnClick(s.cancelExport))
-	case f.saved != "":
-		items = append(items, yui.Button("Open folder").Primary().OnClick(func() { s.app.ShowError("Open folder", openFolder(filepath.Dir(f.saved))) }),
+	if f.saved != "" {
+		items = append(items, yui.Button("Open folder").Primary().OnClick(func() { s.showError("Open folder", openFolder(filepath.Dir(f.saved))) }),
 			yui.Button("Export again").OnClick(refresh))
-	default:
+	} else {
 		items = append(items, yui.Button("Export image").Primary().EnabledWhen(f.valid).OnClick(s.exportImage))
 	}
+	s.queueControls = yui.NewRegion(s.exportActions())
+	items = append(items, s.queueControls)
 	return yui.Box(yui.BoxStyle{Gap: 12, Align: yui.Stretch}, items...)
 }
 
@@ -221,70 +209,12 @@ func openFolder(path string) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	go cmd.Wait()
-	return nil
-}
-
-func (s *shell) exportImage() {
-	f := s.export
-	if f == nil || s.writing() || !f.valid.Get() || !s.exporting {
-		return
-	}
-	o, err := f.options()
-	if err != nil {
-		s.validateExport(f)
-		return
-	}
-	photo := s.doc.photo
-	steps, cursor := s.history.snapshot()
-	s.exportFolder = o.Directory
-	ctx, cancel := context.WithCancel(s.ctx)
-	f.backEnabled.Set(false)
-	f.cancel = cancel
-	f.valid.Set(false)
-	f.progress.Set(0)
-	f.notice.Set("Starting export…")
-	if err := f.body.Replace(s.exportControls(f)); err != nil {
-		cancel()
-		f.cancel = nil
-		f.backEnabled.Set(true)
-		s.validateExport(f)
-		s.app.ShowError("Export", err)
-		return
-	}
-	// The worker discards cancelled jobs. Cancel the encoder's context only
-	// so its completion callback still restores the form and reports errors.
-	s.submit(func(_ context.Context) func() {
-		path, err := photo.ExportProject(ctx, s.calibration, steps, cursor, o, func(label string, value float64) {
-			s.app.Post(ctx, func() {
-				if ctx.Err() == nil {
-					f.progress.Set(value)
-					f.notice.Set(fmt.Sprintf("%s   %.0f%%", label, 100*value))
-				}
-			})
-		})
-		return func() {
-			cancel()
-			f.cancel = nil
-			f.backEnabled.Set(true)
-			if err == nil {
-				f.saved = path
-				f.progress.Set(1)
-				f.notice.Set("Export complete")
-				s.message.Set("Saved " + path)
-			} else {
-				s.validateExport(f)
-				if errors.Is(err, context.Canceled) {
-					f.lastResult = "Export cancelled"
-					s.message.Set(f.lastResult)
-				} else {
-					f.lastResult = err.Error()
-					s.message.Set(f.lastResult)
-				}
-			}
-			s.app.ShowError("Export", f.body.Replace(s.exportControls(f)))
+	go func() {
+		if err := cmd.Wait(); err != nil {
+			log.Printf("[ERROR] Open folder %s: %v", path, err)
 		}
-	})
+	}()
+	return nil
 }
 
 func (s *shell) rememberFolder(f *exportForm) {

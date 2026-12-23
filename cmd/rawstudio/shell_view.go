@@ -31,7 +31,7 @@ func (s *shell) confirm(question string, proceed func()) {
 	})
 	if err != nil {
 		s.confirming = false
-		s.app.ShowError("Unsaved edits", err)
+		s.showError("Unsaved edits", err)
 	}
 }
 
@@ -219,7 +219,7 @@ func (s *shell) publish() {
 	// A mounted ImageViewport can retain its previous sampled texture at
 	// unchanged bounds. Replace only this region after swapping the layers.
 	if s.doc == nil {
-		s.app.ShowError("Preview", s.canvas.Replace(s.viewer()))
+		s.showError("Preview", s.canvas.Replace(s.viewer()))
 		return
 	}
 	var first, second image.Image = s.front, nil
@@ -245,9 +245,9 @@ func (s *shell) publish() {
 	s.second.Set(second)
 	s.output.Set(s.doc.view.neutral)
 	if s.exporting {
-		s.app.ShowError("Preview", s.canvas.Replace(s.exportPreview()))
+		s.showError("Preview", s.canvas.Replace(s.exportPreview()))
 	} else {
-		s.app.ShowError("Preview", s.canvas.Replace(s.viewer()))
+		s.showError("Preview", s.canvas.Replace(s.viewer()))
 	}
 }
 

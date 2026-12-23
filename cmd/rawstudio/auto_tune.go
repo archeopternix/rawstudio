@@ -14,7 +14,7 @@ func (s *shell) autoTune() {
 				return
 			}
 			if notice != "" {
-				s.message.Set(notice)
+				s.warning(notice)
 				return
 			}
 			e := s.editor()

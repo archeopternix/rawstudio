@@ -5,7 +5,7 @@ go 1.27.3
 require (
 	github.com/archeopternix/go-pcddecode v0.0.0-20261204161937-847a02fb1d61
 	github.com/archeopternix/go-photofilters v0.0.0-20261210192908-b8e41b9f4922
-	github.com/archeopternix/go-rawdecode v0.0.0-20261214101902-3ead195df611
+	github.com/archeopternix/go-rawdecode v0.0.0-20261223174855-8a9ae1c78321
 	github.com/archeopternix/go-rawdevelop v0.0.0-20261214220646-ab341d1905f9
 	github.com/archeopternix/goyui v0.1.2-0.20261220204340-1e1892808de9
 	github.com/goccy/go-yaml v1.19.2

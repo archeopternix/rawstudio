@@ -13,9 +13,10 @@ import (
 // same logical coordinates, including when the window changes DPI.
 type processingOverlay struct {
 	widget.WidgetBase
-	label   string
-	started time.Time
-	closed  bool
+	label        string
+	started      time.Time
+	closed       bool
+	cancelExport func()
 }
 
 func newProcessingOverlay(label string) *processingOverlay {
@@ -31,8 +32,13 @@ func (o *processingOverlay) Layout(_ widget.Context, c geometry.Constraints) geo
 	return size
 }
 
-// Consume keys (including Escape), wheel and pointer input while the spinner is visible.
-func (o *processingOverlay) Event(widget.Context, event.Event) bool { return true }
+// Allow export cancellation even during modal processing.
+func (o *processingOverlay) Event(_ widget.Context, e event.Event) bool {
+	if k, ok := e.(*event.KeyEvent); ok && k.Key == event.KeyEscape && k.KeyType == event.KeyPress && o.cancelExport != nil {
+		o.cancelExport()
+	}
+	return true
+}
 
 func (o *processingOverlay) Draw(ctx widget.Context, c widget.Canvas) {
 	if o.closed || o.started.IsZero() || o.Bounds().IsEmpty() {
@@ -46,16 +52,7 @@ func (o *processingOverlay) Draw(ctx widget.Context, c widget.Canvas) {
 	c.PushClip(b)
 	defer c.PopClip()
 	c.DrawRect(b, widget.RGBA(0, 0, 0, .64))
-	// Rotate a fading trail of dots without using the toolkit's arc painter.
-	const dots = 12
-	const radius = 2.5
-	const orbit = diameter/2 - radius
-	phase := ctx.Now().Sub(o.started).Seconds() * 2 * math.Pi
-	for i := range dots {
-		sin, cos := math.Sincos(phase - float64(i)*2*math.Pi/dots)
-		center := geometry.Pt(cx+orbit*float32(cos), cy+orbit*float32(sin))
-		c.DrawCircle(center, radius, widget.RGBA(1, 1, 1, 1-.075*float32(i)))
-	}
+	drawSpinner(c, cx, cy, diameter, ctx.Now().Sub(o.started))
 	caption := geometry.NewRect(b.Min.X, top+diameter+gap, b.Width(), line)
 	c.DrawText(o.label, caption, 14, widget.ColorWhite, false, widget.TextAlignCenter)
 	o.SetNeedsRedraw(true)
@@ -63,5 +60,18 @@ func (o *processingOverlay) Draw(ctx widget.Context, c widget.Canvas) {
 		scheduler.ScheduleAnimationFrame()
 	} else {
 		ctx.InvalidateRect(b)
+	}
+}
+
+func drawSpinner(c widget.Canvas, cx, cy, diameter float32, elapsed time.Duration) {
+	// Rotate a fading trail of dots without using the toolkit's arc painter.
+	const dots = 12
+	radius := diameter / 16
+	orbit := diameter/2 - radius
+	phase := elapsed.Seconds() * 2 * math.Pi
+	for i := range dots {
+		sin, cos := math.Sincos(phase - float64(i)*2*math.Pi/dots)
+		center := geometry.Pt(cx+orbit*float32(cos), cy+orbit*float32(sin))
+		c.DrawCircle(center, radius, widget.RGBA(1, 1, 1, 1-.075*float32(i)))
 	}
 }

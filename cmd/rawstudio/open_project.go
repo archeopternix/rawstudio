@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"log"
 	"path/filepath"
 	"strings"
 
@@ -130,6 +131,7 @@ func (s *shell) readDocument(ctx context.Context, req openRequest) (openedDocume
 	}
 	if meta.Project == nil {
 		result.notice = "Original opened. Older metadata contains no edit history."
+		log.Printf("[WARN] %s: %s", req.path, result.notice)
 		return result, nil
 	}
 	p := meta.Project
@@ -165,6 +167,7 @@ func (s *shell) handleOpenError(req openRequest, err error) {
 	var mismatch *sourceMismatch
 	switch {
 	case errors.As(err, &mismatch):
+		s.warning(err.Error())
 		s.confirming = true
 		message := fmt.Sprintf("%s\n%s\nUse this modified image with the saved edits?", mismatch.Error(), mismatch.photo.Path)
 		dialogErr := s.app.Confirm("Source changed", message, func(ok bool) {
@@ -177,13 +180,14 @@ func (s *shell) handleOpenError(req openRequest, err error) {
 		})
 		if dialogErr != nil {
 			s.confirming = false
-			s.app.ShowError("Source changed", dialogErr)
+			s.showError("Source changed", dialogErr)
 		}
 	case errors.Is(err, errLocateSource), errors.Is(err, errLocateCalibration):
+		s.warning(err.Error())
 		value := yui.NewValue("")
 		picker := yui.FilePicker(s.app, err.Error(), value)
 		if problem := picker.Choose(); problem != nil {
-			s.app.ShowError("Open project", problem)
+			s.showError("Open project", problem)
 			return
 		}
 		if value.Get() == "" {
@@ -197,6 +201,6 @@ func (s *shell) handleOpenError(req openRequest, err error) {
 		s.loadDocument(req)
 	default:
 		s.message.Set("Load failed")
-		s.app.ShowError("Open image or project", err)
+		s.showError("Open image or project", err)
 	}
 }

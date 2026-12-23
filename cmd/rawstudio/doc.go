@@ -28,8 +28,9 @@
 // publishes only the requested position. The 64 MiB history cache stores
 // display frames. The original source and ordered edit descriptions remain
 // available for full-resolution export even when a frame is evicted.
-// Export uses an independent cancellation context inside the worker so
-// cancellation can still deliver its cleanup callback.
+// Exports run one at a time on a separate queue. Each captures the applied
+// history and output options at submission. Back resumes editing and New
+// clears the canvas. Escape cancels only the active export on either page.
 //
 // Editable metadata retains the complete log and its cursor. Opening it
 // validates the source and settings and replays the active prefix before

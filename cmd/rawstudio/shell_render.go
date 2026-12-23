@@ -60,7 +60,7 @@ func (s *shell) worker() {
 			}
 			publish := job.run(job.ctx)
 			if job.ctx.Err() == nil && publish != nil {
-				s.app.Post(job.ctx, func() {
+				s.post(job.ctx, func() {
 					if s.generation == job.generation {
 						publish()
 					}
@@ -104,9 +104,9 @@ func (s *shell) loadDocument(req openRequest) {
 	s.dragging = false
 	s.loading = true
 	s.publish()
-	s.message.Set("Loading " + filepath.Base(req.path))
+
 	s.updateControls()
-	s.submit(func(ctx context.Context) func() {
+	s.calculate("Loading "+filepath.Base(req.path)+"…", func(ctx context.Context) func() {
 		result, err := s.readDocument(ctx, req)
 		return func() {
 			if err != nil {
@@ -182,7 +182,7 @@ func (s *shell) render() {
 		}
 		return func() {
 			if err != nil {
-				s.message.Set(err.Error())
+				s.processingError(err)
 				return
 			}
 			s.previewed = true

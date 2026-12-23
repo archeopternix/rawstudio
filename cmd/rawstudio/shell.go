@@ -16,6 +16,10 @@ import (
 )
 
 type shell struct {
+	exports                              exportQueue
+	queueControls                        *yui.Region
+	exportStatus                         yui.Value[string]
+	exportProgress                       yui.Value[float64]
 	exportFolder                         string
 	proxyScale                           float64
 	app                                  *yui.App
@@ -70,6 +74,9 @@ func runShell(parent context.Context, cal *studio.Calibration, memory uint64, in
 		first: yui.NewValue[image.Image](nil), second: yui.NewValue[image.Image](nil), output: yui.NewValue[image.Image](nil),
 		view: yui.NewValue(media.ViewportState{}), split: yui.NewValue(float32(.5)), comparing: yui.NewValue(true), loaded: yui.NewValue(false),
 		filename: yui.NewValue("Untitled"), details: yui.NewValue("Develop"), message: yui.NewValue("Ready")}
+	s.exportStatus = yui.NewValue("")
+	s.exports.post = s.post
+	s.exportProgress = yui.NewValue(float64(0))
 	go s.worker()
 	s.window = image.Pt(theme.WindowWidth, theme.WindowHeight)
 	app.OnResize(func(w, h int) { s.window = image.Pt(w, h); s.scheduleResize() })
@@ -79,12 +86,13 @@ func runShell(parent context.Context, cal *studio.Calibration, memory uint64, in
 		}
 		stop()
 		<-s.done
+		s.exports.workers.Wait()
 	}()
 	input := yui.NewValue("")
 	picker := yui.FilePicker(app, "Open image or project metadata", input)
 	s.choose = func() {
 		if !s.exporting && !s.busy {
-			app.ShowError("Open image", picker.Choose())
+			s.showError("Open image", picker.Choose())
 		}
 	}
 	defer picker.AcceptWindowDrops(func() bool { return !s.busy && !s.exporting && !s.confirming })()
@@ -96,7 +104,7 @@ func runShell(parent context.Context, cal *studio.Calibration, memory uint64, in
 	})()
 	defer s.filter.SubscribeForever(func(string) {
 		if s.railItems != nil && !s.exporting {
-			s.app.ShowError("Filters", s.railItems.Replace(s.filterButtons()))
+			s.showError("Filters", s.railItems.Replace(s.filterButtons()))
 		}
 		if s.busy || s.committing {
 			return
@@ -120,7 +128,7 @@ func runShell(parent context.Context, cal *studio.Calibration, memory uint64, in
 
 func (s *shell) route() {
 	var next yui.Component
-	if s.busy || s.loading || s.confirming || s.writing() {
+	if s.busy || s.loading || s.confirming {
 		return
 	}
 	if !s.exporting {
@@ -137,6 +145,7 @@ func (s *shell) route() {
 			f.timer.Stop()
 			f.revision++
 		}
+		s.queueControls = nil
 		next = s.develop()
 	} else {
 		next = s.exportPage()
@@ -156,7 +165,8 @@ func bar(children ...yui.Component) yui.Component {
 func (s *shell) status() yui.Component {
 	return yui.Box(yui.BoxStyle{Height: theme.Status, PaddingX: 16, PaddingY: 4, Horizontal: true, Gap: 16},
 		yui.Expanded(yui.TextFunc(s.details.Get, yui.Observe(s.details)).Size(11).Helper()),
-		yui.TextFunc(s.message.Get, yui.Observe(s.message)).Size(11),
+		yui.TextFunc(s.message.Get, yui.Observe(s.message)).Size(11).MiddleEllipsis(),
+		s.exportSpinner(), yui.TextFunc(s.exportStatus.Get, yui.Observe(s.exportStatus)).Size(11).MiddleEllipsis(),
 		yui.TextFunc(s.zoomLabel, yui.Observe(s.view), yui.Observe(s.first), yui.Observe(s.second), yui.Observe(s.split), yui.Observe(s.output)).Size(11).OnActivate(s.cycleZoom))
 }
 
@@ -341,11 +351,11 @@ func (s *shell) autoStraighten(set func(float64)) {
 		angle, ok, err := geo.AutoStraighten(ctx, src)
 		return func() {
 			if err != nil {
-				s.message.Set(err.Error())
+				s.processingError(err)
 				return
 			}
 			if !ok {
-				s.message.Set("No clear tilt detected")
+				s.warning("No clear tilt detected")
 				return
 			}
 			set(angle)
@@ -364,11 +374,11 @@ func (s *shell) detect() {
 				return
 			}
 			if err != nil {
-				s.message.Set(err.Error())
+				s.processingError(err)
 				return
 			}
 			if result.Rect.Empty() || result.Rect == pixels.Bounds() {
-				s.message.Set("No black borders detected")
+				s.warning("No black borders detected")
 				return
 			}
 			s.settings.Crop = geo.Map(geo.ScanCrop(result.Rect, pixels.Bounds()).Sub(pixels.Bounds().Min), pixels.Bounds().Size(), image.Rectangle{Max: d.size})

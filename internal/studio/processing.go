@@ -11,6 +11,7 @@ import (
 	"image"
 	_ "image/png"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -152,7 +153,12 @@ func (p Photo) DevelopBase(ctx context.Context, c *Calibration) (Base, error) {
 	return p.develop(ctx, c, Defaults(), false, false)
 }
 
-func (p Photo) develop(ctx context.Context, c *Calibration, settings Settings, final, downsample bool) (Base, error) {
+func (p Photo) develop(ctx context.Context, c *Calibration, settings Settings, final, downsample bool) (developed Base, err error) {
+	defer func() {
+		for _, warning := range developed.Warnings {
+			log.Printf("[WARN] %s: %s", p.Path, warning)
+		}
+	}()
 	if err := settings.Validate(); err != nil {
 		return Base{}, err
 	}
@@ -377,7 +383,13 @@ func render(ctx context.Context, base Base, settings Settings, maxEdge int) (ima
 		return nil, nil, err
 	}
 	result, err := pipeline.Apply(ctx, base.Image)
-	return result.Image, append(diagnostics, result.Steps...), err
+	diagnostics = append(diagnostics, result.Steps...)
+	for _, step := range diagnostics {
+		for _, warning := range step.Warnings {
+			log.Printf("[WARN] %s: %v", step.Filter, warning)
+		}
+	}
+	return result.Image, diagnostics, err
 }
 
 func DisplayImage(img image.Image) image.Image {
