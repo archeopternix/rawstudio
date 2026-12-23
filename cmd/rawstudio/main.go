@@ -26,7 +26,7 @@ func run() error {
 	jpeg := flag.Bool("jpeg", false, "export 8-bit JPEG instead of 16-bit PNG")
 	quality := flag.Int("quality", 92, "JPEG quality (1-100)")
 	maxEdge := flag.Int("max-edge", 0, "maximum output edge in pixels (0 for native size)")
-	private := flag.Bool("private", false, "omit source details from export metadata")
+	private := flag.Bool("private", true, "skip the metadata sidecar")
 	project := flag.String("project", "", "writable project folder for sidecars")
 	preset := flag.String("export-preset", "", "export preset YAML file")
 	rawMemory := flag.Uint64("raw-memory-mib", 512, "RAW development working allocation limit in MiB")

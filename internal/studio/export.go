@@ -63,8 +63,12 @@ func (options ExportOptions) target(source string) (string, error) {
 	return filepath.Abs(filepath.Join(dir, strings.TrimSuffix(name, filepath.Ext(name))+options.Suffix+ext))
 }
 
-func checkExportTarget(path string) error {
-	for _, target := range []string{path, path + ".metadata.json"} {
+func (options ExportOptions) checkExportTarget(path string) error {
+	targets := []string{path}
+	if !options.Private {
+		targets = append(targets, path+".metadata.json")
+	}
+	for _, target := range targets {
 		if _, err := os.Lstat(target); err == nil {
 			return fmt.Errorf("output already exists: %s", target)
 		} else if !errors.Is(err, os.ErrNotExist) {
@@ -81,7 +85,7 @@ func (options ExportOptions) Preflight(sources []string) []error {
 	for i, source := range sources {
 		path, err := options.target(source)
 		if err == nil {
-			err = checkExportTarget(path)
+			err = options.checkExportTarget(path)
 		}
 		if err == nil {
 			key := path
@@ -144,7 +148,7 @@ func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, ed
 	if err != nil {
 		return "", err
 	}
-	if err := checkExportTarget(path); err != nil {
+	if err := options.checkExportTarget(path); err != nil {
 		return "", err
 	}
 	metaPath := path + ".metadata.json"
@@ -185,16 +189,19 @@ func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, ed
 	if progress != nil {
 		progress("Encoding", .65)
 	}
-	bits := 16
-	if options.JPEG {
-		bits = 8
-	}
-	size := img.Bounds().Size()
-	metadata := map[string]any{
-		"color_space": "sRGB", "bits_per_channel": bits, "width": size.X, "height": size.Y,
-		"orientation": 1, "algorithms": algorithms, "calibration_sha256": p.calibrationHash(c),
+	if err := p.checkSource(); err != nil {
+		return "", err
 	}
 	if !options.Private {
+		bits := 16
+		if options.JPEG {
+			bits = 8
+		}
+		size := img.Bounds().Size()
+		metadata := map[string]any{
+			"color_space": "sRGB", "bits_per_channel": bits, "width": size.X, "height": size.Y,
+			"orientation": 1, "algorithms": algorithms, "calibration_sha256": p.calibrationHash(c),
+		}
 		if project != nil {
 			metadata["project"] = project
 		}
@@ -209,25 +216,22 @@ func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, ed
 		metadata["lens"] = p.Info.Metadata.Lens
 		metadata["exposure_seconds"] = p.Info.Metadata.ExposureSeconds
 		metadata["focal_length_mm"] = p.Info.Metadata.FocalLengthMM
-	}
-	if err := p.checkSource(); err != nil {
-		return "", err
-	}
-	if err := writeAtomic(ctx, metaPath, false, func(w io.Writer) error {
-		if project != nil && !options.Private {
-			var buf bytes.Buffer
-			if err := writeConfig(&buf, metadata); err != nil {
+		if err := writeAtomic(ctx, metaPath, false, func(w io.Writer) error {
+			if project != nil {
+				var buf bytes.Buffer
+				if err := writeConfig(&buf, metadata); err != nil {
+					return err
+				}
+				if buf.Len() > maxProjectBytes {
+					return errors.New("project metadata exceeds 32 MiB")
+				}
+				_, err := buf.WriteTo(w)
 				return err
 			}
-			if buf.Len() > maxProjectBytes {
-				return errors.New("project metadata exceeds 32 MiB")
-			}
-			_, err := buf.WriteTo(w)
-			return err
+			return writeConfig(w, metadata)
+		}); err != nil {
+			return "", fmt.Errorf("write export metadata: %w", err)
 		}
-		return writeConfig(w, metadata)
-	}); err != nil {
-		return "", fmt.Errorf("write export metadata: %w", err)
 	}
 	err = writeAtomic(ctx, path, false, func(w io.Writer) error {
 		if progress != nil {
@@ -236,7 +240,10 @@ func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, ed
 		return encodeExport(w, img, options)
 	})
 	if err != nil {
-		return "", errors.Join(fmt.Errorf("write export: %w", err), os.Remove(metaPath))
+		if !options.Private {
+			err = errors.Join(err, os.Remove(metaPath))
+		}
+		return "", fmt.Errorf("write export: %w", err)
 	}
 	return path, nil
 }

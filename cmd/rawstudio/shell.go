@@ -28,9 +28,11 @@ type shell struct {
 	cancel                               context.CancelFunc
 	jobs                                 chan work
 	done                                 chan struct{}
-	draftTimer, idleTimer                *renderTimer
-	lastDraft                            time.Time
-	draftBusy                            bool
+	resizeTimer                          *time.Timer
+	endActivity                          func()
+	committing, dragging, previewed      bool
+	showSource                           yui.Value[bool]
+	native                               *inspection
 
 	front  *image.RGBA
 	window image.Point
@@ -63,15 +65,21 @@ func runShell(parent context.Context, cal *studio.Calibration, memory uint64, in
 		return err
 	}
 	ctx, stop := context.WithCancel(parent)
-	s := &shell{app: app, ctx: ctx, calibration: cal, rawMemory: memory, filter: yui.NewValue("Tone"),
+	s := &shell{app: app, ctx: ctx, calibration: cal, rawMemory: memory, showSource: yui.NewValue(false), filter: yui.NewValue("Tone"),
 		jobs: make(chan work, 1), done: make(chan struct{}), dirty: yui.NewValue(false), side: yui.NewValue(false), settings: studio.Defaults(),
 		first: yui.NewValue[image.Image](nil), second: yui.NewValue[image.Image](nil), output: yui.NewValue[image.Image](nil),
 		view: yui.NewValue(media.ViewportState{}), split: yui.NewValue(float32(.5)), comparing: yui.NewValue(true), loaded: yui.NewValue(false),
 		filename: yui.NewValue("Untitled"), details: yui.NewValue("Develop"), message: yui.NewValue("Ready")}
 	go s.worker()
 	s.window = image.Pt(theme.WindowWidth, theme.WindowHeight)
-	app.OnResize(func(w, h int) { s.window = image.Pt(w, h) })
-	defer func() { s.stopTimers(); stop(); <-s.done }()
+	app.OnResize(func(w, h int) { s.window = image.Pt(w, h); s.scheduleResize() })
+	defer func() {
+		if s.resizeTimer != nil {
+			s.resizeTimer.Stop()
+		}
+		stop()
+		<-s.done
+	}()
 	input := yui.NewValue("")
 	picker := yui.FilePicker(app, "Open image or project metadata", input)
 	s.choose = func() {
@@ -90,7 +98,7 @@ func runShell(parent context.Context, cal *studio.Calibration, memory uint64, in
 		if s.railItems != nil && !s.exporting {
 			s.app.ShowError("Filters", s.railItems.Replace(s.filterButtons()))
 		}
-		if s.busy {
+		if s.busy || s.committing {
 			return
 		}
 		s.discard()
@@ -138,6 +146,7 @@ func (s *shell) route() {
 		return
 	}
 	s.exporting = !s.exporting
+	s.checkResize()
 }
 
 func bar(children ...yui.Component) yui.Component {
@@ -204,7 +213,7 @@ func (s *shell) actions() yui.Component {
 			}
 			return label
 		}, yui.Observe(s.filename), yui.Observe(s.dirty)).MiddleEllipsis().Helper())}
-	for i, group := range [][]string{{"Open", "Reload"}, {"Undo", "Redo"}, {"Fit", "1:1", "Split", "Side by side", "Bypass"}, {"Crop", "Rotate"}, {"Settings"}} {
+	for i, group := range [][]string{{"Open", "Reload"}, {"Undo", "Redo"}, {"Fit", "1:1", "Split", "Side by side", "Show original image", "Bypass"}, {"Crop", "Rotate"}, {"Settings"}} {
 		if i > 0 {
 			items = append(items, yui.Box(yui.BoxStyle{Width: 1, Height: 24, Border: true}))
 		}
@@ -231,6 +240,8 @@ func (s *shell) actions() yui.Component {
 				b.EnabledWhen(s.loaded).Selected(s.comparing).OnClick(s.toggleSplit)
 			case "Side by side":
 				b.EnabledWhen(s.loaded).Selected(s.side).OnClick(s.toggleSide)
+			case "Show original image":
+				b.EnabledWhen(s.loaded).Selected(s.showSource).OnClick(func() { s.showSource.Set(!s.showSource.Get()); s.bypass = false; s.publish() })
 			case "Bypass":
 				b.EnabledWhen(s.loaded).OnClick(func() { s.setBypass(!s.bypass) })
 			case "Crop", "Rotate":
@@ -302,44 +313,31 @@ func (s *shell) editor() api.Editor {
 
 func (s *shell) change(final bool) {
 	s.revision++
+	s.previewed = false
+	s.dragging = !final
+	s.invalidate()
+	if !final || s.loading || s.doc == nil {
+		return
+	}
+	s.leaveInspection()
+	if !s.side.Get() && !s.comparing.Get() {
+		s.showSource.Set(false)
+	}
 	if s.cropping {
-		s.invalidate()
 		s.publish()
-		s.message.Set("Crop preview")
 		return
 	}
 	active, _ := previewSettings(s.settings, false)
 	if len(active.Filters) == 0 {
-		s.stopTimers()
-		s.invalidate()
 		s.restorePreview()
 		return
 	}
-	if s.filter.Get() == "Rotation" {
-		// Keep the interactive rotation on the draft until Apply. A timed
-		// upgrade can cancel the first frame on slower machines.
-		if final {
-			s.stopTimers()
-			s.render(true)
-		} else {
-			s.requestDraft()
-		}
-		return
-	}
-	if final {
-		s.stopTimers()
-		s.render(true)
-		s.schedule(&s.idleTimer, 180*time.Millisecond, false)
-	} else {
-		s.adjust()
-	}
+	s.render()
 }
 
 func (s *shell) autoStraighten(set func(float64)) {
-	s.stopTimers()
-	src := s.doc.draft.neutral
-	s.message.Set("Detecting tilt…")
-	s.submit(func(ctx context.Context) func() {
+	src := s.doc.view.neutral
+	s.calculate("Detecting tilt…", func(ctx context.Context) func() {
 		angle, ok, err := geo.AutoStraighten(ctx, src)
 		return func() {
 			if err != nil {
@@ -356,19 +354,13 @@ func (s *shell) autoStraighten(set func(float64)) {
 }
 
 func (s *shell) detect() {
-	s.stopTimers()
 	d := s.doc
-	edits := s.history.active()
-	s.message.Set("Detecting borders…")
-	s.submit(func(ctx context.Context) func() {
-		pixels, err := studio.Replay(ctx, d.source, edits)
-		if err != nil {
-			return func() { s.message.Set(err.Error()) }
-		}
+	pixels := d.view.neutral
+	s.calculate("Detecting borders…", func(ctx context.Context) func() {
 		result, err := geo.Detect(ctx, pixels)
 		return func() {
 			if s.filter.Get() != "Crop" || s.exporting {
-				s.message.Set("Ready")
+				s.message.Set("")
 				return
 			}
 			if err != nil {
@@ -379,7 +371,7 @@ func (s *shell) detect() {
 				s.message.Set("No black borders detected")
 				return
 			}
-			s.settings.Crop = result.Rect.Sub(pixels.Bounds().Min)
+			s.settings.Crop = geo.Map(geo.ScanCrop(result.Rect, pixels.Bounds()).Sub(pixels.Bounds().Min), pixels.Bounds().Size(), image.Rectangle{Max: d.size})
 			s.change(true)
 		}
 	})

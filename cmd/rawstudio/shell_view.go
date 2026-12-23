@@ -122,6 +122,10 @@ func (s *shell) fitScale(src image.Point) float64 {
 	return min(float64(max(1, area.X))/float64(src.X), float64(max(1, area.Y))/float64(src.Y))
 }
 
+func (s *shell) showOnlySource() bool {
+	return s.bypass || s.showSource != nil && s.showSource.Get() && !s.side.Get() && (!s.comparing.Get() || s.cropping)
+}
+
 func (s *shell) viewer() yui.Component {
 	if s.doc == nil {
 		if s.loading {
@@ -135,14 +139,18 @@ func (s *shell) viewer() yui.Component {
 		return yui.Expanded(yui.Box(yui.BoxStyle{Horizontal: true}, yui.Expanded(yui.Box(yui.BoxStyle{})),
 			yui.Text(text).Size(11).Bold().Helper(), yui.Expanded(yui.Box(yui.BoxStyle{}))))
 	}
+	before := "BEFORE"
+	if s.useSource() {
+		before = "ORIGINAL"
+	}
 	labels := []yui.Component{label("ENHANCED")}
-	if s.bypass {
+	if s.showOnlySource() {
 		labels = []yui.Component{label("ORIGINAL")}
 	} else if s.side.Get() || s.comparing.Get() && !s.cropping {
-		labels = []yui.Component{label("ORIGINAL"), label("ENHANCED")}
+		labels = []yui.Component{label(before), label("ENHANCED")}
 	}
 	content := framedViewport(s.first, opts)
-	if !s.bypass {
+	if !s.showOnlySource() {
 		if s.cropping && !s.loading {
 			for _, p := range panels {
 				if overlay, ok := p.gui.(api.Overlay[yui.Component, yui.Value[media.ViewportState]]); ok && p.name == s.filter.Get() {
@@ -152,7 +160,8 @@ func (s *shell) viewer() yui.Component {
 			}
 		}
 		if s.side.Get() {
-			left := framedViewport(yui.NewValue[image.Image](s.original), media.ViewportOptions{Label: "Original", View: boundedView{s.view, s.original, s.viewportSize}})
+			ref := s.reference(false)
+			left := framedViewport(yui.NewValue[image.Image](ref), media.ViewportOptions{Label: before, View: boundedView{s.view, ref, s.viewportSize}})
 			content = yui.Box(yui.BoxStyle{Horizontal: true, Gap: 8}, yui.Expanded(left), yui.Expanded(content))
 		}
 	}
@@ -165,6 +174,7 @@ func (s *shell) toggleSplit() {
 		return
 	}
 	s.side.Set(false)
+	s.scheduleResize()
 	s.comparing.Set(!s.comparing.Get())
 	if s.cropping {
 		s.publish()
@@ -180,6 +190,7 @@ func (s *shell) toggleSide() {
 	}
 	s.comparing.Set(false)
 	s.side.Set(!s.side.Get())
+	s.scheduleResize()
 	s.bypass = false
 	s.fit()
 	s.publish()
@@ -190,6 +201,9 @@ func (s *shell) setBypass(on bool) {
 	}
 	s.bypass = on
 	s.publish()
+	if !on {
+		s.checkResize()
+	}
 }
 
 func dim(src image.Image) image.Image {
@@ -209,10 +223,16 @@ func (s *shell) publish() {
 		return
 	}
 	var first, second image.Image = s.front, nil
-	if s.bypass {
-		first = s.original
+	if s.native != nil {
+		first = s.native.front
+	}
+	if s.showOnlySource() {
+		first = s.doc.pristine
+		if s.native != nil {
+			first = s.native.pristine
+		}
 	} else if s.comparing.Get() && !s.cropping {
-		first, second = s.aligned, s.front
+		first, second = s.reference(true), first
 	}
 	if s.loading {
 		first = dim(first)
@@ -231,15 +251,21 @@ func (s *shell) publish() {
 	}
 }
 
-func (s *shell) fit() { s.view.Set(media.ViewportState{}) }
+func (s *shell) fit() { s.leaveInspection(); s.view.Set(media.ViewportState{}); s.checkResize() }
 
 func (s *shell) ratio() float64 {
+	if s.native != nil {
+		return 1
+	}
 	return max(1, s.proxyScale)
 }
 
 func (s *shell) zoom(scale float64) {
 	if s.doc != nil {
 		s.view.Set(media.ViewportState{Zoom: min(64, scale*s.ratio())})
+		if s.app != nil && scale >= 1 && s.native == nil && s.ratio() > 1 && !s.loading && s.endActivity == nil {
+			s.inspect(scale)
+		}
 	}
 }
 

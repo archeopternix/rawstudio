@@ -196,6 +196,13 @@ func (p Photo) develop(ctx context.Context, c *Calibration, settings Settings, f
 	if err := p.checkSource(); err != nil {
 		return Base{}, err
 	}
+	// V4 predictions can exceed 12 bits. Bound this private raster only
+	// after decoding, since rawdevelop requires codes within bit depth.
+	if sensor.Info.Detection.Format == rawdecode.RW2 && sensor.Info.Sensor.BitsPerSample == 12 {
+		for i, code := range sensor.Samples {
+			sensor.Samples[i] = min(code, 4095)
+		}
+	}
 	result, err := rawdevelop.DevelopDetailed(ctx, sensor, options)
 	if err != nil {
 		return p.previewAfterFailure(ctx, final || !downsample, fmt.Errorf("develop RAW: %w", err))

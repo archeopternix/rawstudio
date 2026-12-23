@@ -12,11 +12,13 @@ import (
 // Resolve Auto to explicit controls once. Replay and export must never
 // re-estimate the scene from a differently sized image.
 func (s *shell) analyzeColor(kind string) {
-	s.stopTimers()
-	src, revision := s.doc.draft.neutral, s.revision
-	s.message.Set("Analyzing neutral tones…")
-	s.submit(func(ctx context.Context) func() {
-		rgb, ok, err := filter.NeutralSample(ctx, src)
+	src, revision := s.doc.view.neutral, s.revision
+	s.calculate("Analyzing neutral tones…", func(ctx context.Context) func() {
+		sample := filter.NeutralSample
+		if kind == "color_cast" {
+			sample = filter.CastSample
+		}
+		rgb, ok, err := sample(ctx, src)
 		return func() {
 			if s.revision != revision {
 				return

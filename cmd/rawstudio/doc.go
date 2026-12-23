@@ -15,16 +15,17 @@
 // to 24 px without changing the canvas. Filter modules separate the desktop
 // panels from the processing registry through filter/api.
 //
-// DevelopBase supplies the oriented image. Preview processing uses linear
-// RGB proxies with long edges up to 1024 px for drafts and 2560 px for
-// the detailed view. The worker coalesces drag updates and cancels superseded
-// work. Only the current generation can publish frames on the UI thread.
-// Split comparison aligns spatial edits. Side-by-side keeps an independent
-// original. Moving the divider changes clipping without rerunning filters.
+// DevelopBase supplies the oriented image. Preview processing reduces it
+// in linear RGB to fit the canvas and reuses the result until the layout
+// changes. Slider gestures update readouts immediately and render on release.
+// The status bar reports work immediately. After 150 ms the spinner captures
+// input until completion. Only the current generation can publish frames.
+// Before shows the last applied frame. The original source is available
+// separately. Explicit native inspection never replaces the editing buffers.
 //
 // Each Apply appends an ordered settings snapshot. Navigation replays edits
-// from the closest available preceding frame, rebuilding the draft and
-// publishing only the requested position. The 64 MiB history cache stores
+// from the closest available preceding frame, then
+// publishes only the requested position. The 64 MiB history cache stores
 // display frames. The original source and ordered edit descriptions remain
 // available for full-resolution export even when a frame is evicted.
 // Export uses an independent cancellation context inside the worker so

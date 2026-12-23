@@ -6,10 +6,8 @@ import (
 )
 
 func (s *shell) autoTune() {
-	s.stopTimers()
-	src, revision := s.doc.draft.neutral, s.revision
-	s.message.Set("Analyzing tones…")
-	s.submit(func(ctx context.Context) func() {
+	src, revision := s.doc.view.neutral, s.revision
+	s.calculate("Analyzing tones…", func(ctx context.Context) func() {
 		values, notice := tone.AutoTune(ctx, src)
 		return func() {
 			if revision != s.revision {

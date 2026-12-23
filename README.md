@@ -17,11 +17,11 @@ In VS Code, select **GoRAW Studio (debug)** and press **F5** to build and start 
 
 Run `.\rawstudio.exe` with an optional image path. Use Ctrl+O or drop a file to open it. Supported LX10/LX15 captures open directly from the sensor data. Use `-calibration` to supply a matching custom calibration. If no profile matches, the desktop prompts for a calibration file before opening the editor.
 
-**Side by side** shows the original and enhanced image with shared pan and zoom. Each pane fits independently. **Split** aligns both layers using the same geometry. Drag the divider or double-click to center it. Toggle the active mode off for a single preview. Scroll to zoom, drag to pan, use Ctrl+0 to fit or Ctrl+1 for native scale. Hold backslash to bypass edits. Preview detail is limited to the proxy resolution.
+**Side by side** and **Split** compare the last applied image (**BEFORE**) with the active adjustment (**ENHANCED**). Use **Show original image** to switch the reference to the source. Split keeps applied geometry aligned. Outside a filter the reference defaults to the original. Hold backslash for the original alone. Drag the divider or double-click to center it. Scroll to zoom, drag to pan, use Ctrl+0 to fit or Ctrl+1 for a native-resolution inspection.
 
 The desktop sidebar contains Crop, Rotation, White Balance, Tone, Tone Curve and Color.
 
-Adjustments appear temporarily on a downscaled image. Choose **Apply** to commit the current filter and start the next edit. **Reset** clears the current adjustment. Switching panels or entering Export discards uncommitted changes.
+Adjustments use a cached image sized to the canvas. Slider values update during a drag and the preview recalculates on release. The status bar shows each calculation. After 150 ms a spinner appears and input pauses until the calculation finishes. Choose **Apply** to commit the current filter and start the next edit. **Reset** clears the current adjustment. Switching panels or entering Export discards uncommitted changes.
 
 In **Crop**, choose **Detect black borders** or drag the frame. Corners keep proportions, edge handles change one dimension, and dragging inside moves the frame. In **Rotation**, use the curved arrows for quarter turns or enter an angle from −180° to +180° and press Enter. The fine slider adjusts the angle by up to 5° in either direction. **Auto Straighten** estimates tilt from the last applied image. Review or refine the correction before choosing **Apply**. Autoscale trims empty corners for fine rotations.
 
@@ -37,16 +37,16 @@ Both automatic color tools use the last applied preview. If there are too few re
 
 Each successful **Apply** adds one step. Press **Ctrl+Z** to undo and **Ctrl+Shift+Z** or **Ctrl+Y** to redo. Click a history entry to restore that state directly. The newest entries appear first. The highlighted entry is current and dimmed entries are available to redo. Collapse the panel by clicking its header.
 
-**Back to original** restores the loaded image. You can still redo edits until you apply a new filter. Applying a filter from an earlier position replaces the redo branch. The panel retains the latest 500 steps individually and groups older edits into **Earlier edits**. Save editable project metadata during export to reopen this history later.
+History details show up to 30 characters. Hover for the complete text. **Back to original** restores the loaded image. You can still redo edits until you apply a new filter. Applying a filter from an earlier position replaces the redo branch. The panel retains the latest 500 steps individually and groups older edits into **Earlier edits**. Save editable project metadata during export to reopen this history later.
 
 ### Desktop export
 
 Open **Export** with **Ctrl+E**. The preview and output include applied edits through the current history position. Opening Export discards temporary filter adjustments. **Back** returns to the editor and keeps export settings for this image.
 
-- Choose **JPEG** (quality 1–100, default 90) or **16-bit PNG**. Both use sRGB.
+- The default is **16-bit PNG**. You can also choose **JPEG** (quality 1–100, default 90). Both use sRGB.
 - Leave **Limit long edge** off for full resolution. Enabling it reduces larger images without enlarging smaller ones.
 - The first desktop export starts in the source folder. The folder picker remembers your last selection across images until the application exits. Choose an existing writable directory. The default `_edited` suffix keeps the original filename distinct. Review the resolved filename and dimensions before exporting.
-- **Save editable project metadata** is on by default. The accompanying `.metadata.json` file includes local file paths, source identity, camera details and edit history. Turn it off to share only technical output information.
+- **Save editable project metadata** defaults to off. Enable it to save a `.metadata.json` companion with local paths, source identity, camera details and edit history. With it off, export writes only the image with its sRGB color information.
 - Choose **Export image** to begin. **Cancel** or **Esc** requests cancellation. After success, choose **Open folder** or **Export again**. Existing images and metadata files are protected from replacement.
 
 ### Reopen an editing project
@@ -98,6 +98,8 @@ export:
   max_edge: 2000
   private: true
 ```
+
+The CLI also defaults to PNG without a metadata companion. Use `-private=false` to include source metadata.
 
 ## RAW calibration and input support
 

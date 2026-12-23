@@ -51,24 +51,14 @@ func Detect(ctx context.Context, src image.Image) (filters.FrameEstimate, error)
 	if n := edge(image.Pt(b.Min.X, b.Max.Y-1), x, y.Mul(-1), b.Dx(), b.Dy()); n > 0 {
 		r.Max.Y = b.Max.Y - n
 	}
-	// A scanned frame may have a solid outer strip and a noisy inner
-	// band. Only extend a missing edge when both perpendicular edges
-	// establish a frame, so ordinary shadows are left alone.
-	if r.Min.Y > b.Min.Y && r.Max.Y < b.Max.Y {
-		if estimate.Rect.Max.X == b.Max.X {
-			r.Max.X = min(r.Max.X, b.Max.X-darkBand(ctx, src, image.Pt(b.Max.X-1, b.Min.Y), y, x.Mul(-1), b.Dy(), b.Dx()))
-		}
-		if estimate.Rect.Min.X == b.Min.X {
-			r.Min.X = max(r.Min.X, b.Min.X+darkBand(ctx, src, b.Min, y, x, b.Dy(), b.Dx()))
-		}
-	}
-	if r.Min.X > b.Min.X && r.Max.X < b.Max.X {
-		if estimate.Rect.Max.Y == b.Max.Y {
-			r.Max.Y = min(r.Max.Y, b.Max.Y-darkBand(ctx, src, image.Pt(b.Min.X, b.Max.Y-1), x, y.Mul(-1), b.Dx(), b.Dy()))
-		}
-		if estimate.Rect.Min.Y == b.Min.Y {
-			r.Min.Y = max(r.Min.Y, b.Min.Y+darkBand(ctx, src, b.Min, x, y, b.Dx(), b.Dy()))
-		}
+	// Extend partial estimates independently. A solid strip can be followed
+	// by a wider, grainy band on just one side of a scan.
+	r.Min.X = max(r.Min.X, b.Min.X+darkBand(ctx, src, b.Min, y, x, b.Dy(), b.Dx()))
+	r.Min.Y = max(r.Min.Y, b.Min.Y+darkBand(ctx, src, b.Min, x, y, b.Dx(), b.Dy()))
+	r.Max.X = min(r.Max.X, b.Max.X-darkBand(ctx, src, image.Pt(b.Max.X-1, b.Min.Y), y, x.Mul(-1), b.Dy(), b.Dx()))
+	r.Max.Y = min(r.Max.Y, b.Max.Y-darkBand(ctx, src, image.Pt(b.Min.X, b.Max.Y-1), x, y.Mul(-1), b.Dx(), b.Dy()))
+	if r.Empty() {
+		r = b
 	}
 	if r != estimate.Rect {
 		estimate.Rect = r
@@ -80,32 +70,81 @@ func Detect(ctx context.Context, src image.Image) (filters.FrameEstimate, error)
 	return estimate, ctx.Err()
 }
 
-// Ignore corners and require a transition from a nearly black exterior
-// to picture content within the outer quarter of the image.
+// Follow a fairly uniform dark band until two consecutive lines show
+// picture content. Percentiles tolerate dust and a few bright scratches.
 func darkBand(ctx context.Context, src image.Image, start, along, in image.Point, length, depth int) int {
 	margin := length / 10
+	step := max(1, length/512)
+	limit, transition := 0, -1
 	for n := 0; n <= depth/4; n++ {
 		if ctx.Err() != nil {
 			return 0
 		}
-		dark := 0
+		var hist [256]int
+		count := 0
 		p := start.Add(in.Mul(n)).Add(along.Mul(margin))
-		for i := margin; i < length-margin; i++ {
+		for i := margin; i < length-margin; i += step {
 			r, g, b, a := src.At(p.X, p.Y).RGBA()
-			if a == 65535 && r+g+b <= 18*3*257 {
-				dark++
+			if a != 65535 {
+				return 0
 			}
-			p = p.Add(along)
+			hist[(r+2*g+b)/(4*257)]++
+			count++
+			p = p.Add(along.Mul(step))
 		}
-		samples := length - 2*margin
-		if n == 0 && dark*100 < 98*samples {
-			return 0
+		percentile := func(percent int) int {
+			total := 0
+			for v, n := range hist {
+				total += n
+				if total*100 >= count*percent {
+					return v
+				}
+			}
+			return 255
 		}
-		if dark*4 < 3*samples {
-			return n
+		mid, upper := percentile(50), percentile(80)
+		if n == 0 {
+			if mid > 52 || upper > 64 || upper-percentile(20) > 32 {
+				return 0
+			}
+			limit = min(70, max(28, mid+23))
 		}
+		if upper > limit || mid > limit-6 || upper-percentile(20) > 36 {
+			if transition < 0 {
+				transition = n
+				continue
+			}
+			if transition == 0 {
+				return 0
+			}
+			return transition
+		}
+		transition = -1
 	}
 	return 0
+}
+
+// ScanCrop leaves a small safety margin on detected edges. Keep the
+// measured boundary itself available for diagnostics.
+func ScanCrop(r, b image.Rectangle) image.Rectangle {
+	margin := min(4, max(2, min(b.Dx(), b.Dy())/500))
+	crop := r
+	if r.Min.X > b.Min.X {
+		crop.Min.X += margin
+	}
+	if r.Min.Y > b.Min.Y {
+		crop.Min.Y += margin
+	}
+	if r.Max.X < b.Max.X {
+		crop.Max.X -= margin
+	}
+	if r.Max.Y < b.Max.Y {
+		crop.Max.Y -= margin
+	}
+	if crop.Empty() {
+		return r
+	}
+	return crop
 }
 
 func Crop(rect image.Rectangle) (filters.Filter, error) {

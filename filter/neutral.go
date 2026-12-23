@@ -10,6 +10,15 @@ import (
 // NeutralSample measures low-chroma midtones in linear RGB. Require
 // agreement across the frame so a single colored patch cannot drive Auto.
 func NeutralSample(ctx context.Context, src *image.RGBA) ([3]float64, bool, error) {
+	return neutralSample(ctx, src, .55, .22)
+}
+
+// CastSample requires tighter agreement because additive offsets also affect shadows.
+func CastSample(ctx context.Context, src *image.RGBA) ([3]float64, bool, error) {
+	return neutralSample(ctx, src, .28, .12)
+}
+
+func neutralSample(ctx context.Context, src *image.RGBA, chroma, scatter float64) ([3]float64, bool, error) {
 	var zero [3]float64
 	var linear [256]float64
 	for i := range linear {
@@ -41,7 +50,7 @@ func NeutralSample(ctx context.Context, src *image.RGBA) ([3]float64, bool, erro
 				continue
 			}
 			seen++
-			if max(r, g, blue)-min(r, g, blue) > .55*lum {
+			if max(r, g, blue)-min(r, g, blue) > chroma*lum {
 				continue
 			}
 			quadrants |= 1 << uint(2*(2*(y-b.Min.Y)/b.Dy())+2*(x-b.Min.X)/b.Dx())
@@ -61,7 +70,7 @@ func NeutralSample(ctx context.Context, src *image.RGBA) ([3]float64, bool, erro
 	for i := range result {
 		values := ratios[i]
 		sort.Float64s(values)
-		if values[n*3/4]-values[n/4] > .22 {
+		if values[n*3/4]-values[n/4] > scatter {
 			return zero, false, nil
 		}
 		result[i] = values[n/2]

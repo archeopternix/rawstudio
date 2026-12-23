@@ -7,7 +7,6 @@ import (
 	"image"
 	"image/draw"
 	"path/filepath"
-	"time"
 
 	"github.com/archeopternix/rawstudio/internal/preview"
 	"github.com/archeopternix/rawstudio/internal/studio"
@@ -22,6 +21,7 @@ type document struct {
 	aligned       *image.RGBA
 	pristine      *image.RGBA
 	draft, view   resolution
+	area          image.Point
 }
 
 type resolution struct {
@@ -29,23 +29,7 @@ type resolution struct {
 	neutral *image.RGBA
 }
 
-func (r *resolution) prepare(ctx context.Context, base *preview.Image, edge int) error {
-	if r.proxy != nil {
-		return ctx.Err()
-	}
-	p, err := base.Proxy(ctx, edge)
-	if err != nil {
-		return err
-	}
-	neutral := image.NewRGBA(image.Rectangle{Max: p.Size})
-	if err := p.Render(ctx, neutral, 0); err != nil {
-		return err
-	}
-	r.proxy, r.neutral = p, neutral
-	return nil
-}
-
-func (s *shell) decode(ctx context.Context, photo studio.Photo, calibration *studio.Calibration) (*document, error) {
+func (s *shell) decode(ctx context.Context, photo studio.Photo, calibration *studio.Calibration, area image.Point) (*document, error) {
 	photo.RawWorkingBytes = s.rawMemory
 	base, err := photo.DevelopBase(ctx, calibration)
 	if err != nil {
@@ -54,20 +38,7 @@ func (s *shell) decode(ctx context.Context, photo studio.Photo, calibration *stu
 	if photo.RGB == "pcd" {
 		photo.PCDSize = base.Size
 	}
-	d := &document{photo: photo}
-	d.source, d.size = base, base.Image.Bounds().Size()
-	linear, err := preview.Linearize(ctx, base.Image)
-	if err != nil {
-		return nil, err
-	}
-	if err = d.draft.prepare(ctx, linear, preview.DraftEdge); err != nil {
-		return nil, err
-	}
-	if err = d.view.prepare(ctx, linear, preview.ViewEdge); err != nil {
-		return nil, err
-	}
-	d.pristine, d.aligned = d.view.neutral, d.view.neutral
-	return d, nil
+	return canvasDocument(ctx, photo, base, area)
 }
 
 type work struct {
@@ -101,6 +72,7 @@ func (s *shell) worker() {
 
 func (s *shell) invalidate() {
 	s.generation++
+	s.finishActivity()
 	if s.cancel != nil {
 		s.cancel()
 	}
@@ -127,7 +99,9 @@ func (s *shell) open(path string) {
 }
 
 func (s *shell) loadDocument(req openRequest) {
-	s.stopTimers()
+	req.area = s.viewportSize()
+	s.invalidate()
+	s.dragging = false
 	s.loading = true
 	s.publish()
 	s.message.Set("Loading " + filepath.Base(req.path))
@@ -147,6 +121,9 @@ func (s *shell) loadDocument(req openRequest) {
 				s.filter.Set("")
 			}
 			s.loading = false
+			s.native = nil
+			s.previewed = false
+			s.showSource.Set(false)
 			s.doc = d
 			s.calibration = result.calibration
 			s.original, s.aligned = d.pristine, d.pristine
@@ -184,101 +161,35 @@ func (s *shell) loadDocument(req openRequest) {
 			s.message.Set(result.notice)
 			s.publish()
 			s.updateControls()
+			s.checkResize()
 		}
 	})
 }
 
-func (s *shell) render(draft bool) {
-	if s.doc == nil || s.loading {
-		return
-	}
-	if draft {
-		s.lastDraft = time.Now()
-	}
-	s.draftBusy = draft
-	d, revision := s.doc, s.revision
-	settings, geometry := previewSettings(s.settings, s.cropping)
-	s.submit(func(ctx context.Context) func() {
+func (s *shell) render() {
+	d := s.doc
+	settings, _ := previewSettings(s.settings, s.cropping)
+	s.calculate("Previewing "+s.filter.Get()+"…", func(ctx context.Context) func() {
 		r := &d.view
-		if draft {
-			r = &d.draft
+		back, err := r.frame(ctx, d.size, settings)
+		var before, aligned *image.RGBA
+		if err == nil {
+			before = splitReference(r.neutral, back)
+			aligned = before
+			if d.aligned != r.neutral {
+				aligned = splitReference(d.aligned, back)
+			}
 		}
-		base := studio.Base{Image: r.neutral, Size: d.size}
-		back, aligned, err := r.frames(ctx, base, settings, geometry)
 		return func() {
 			if err != nil {
-				s.draftBusy = false
 				s.message.Set(err.Error())
 				return
 			}
-			s.swapPreview(r.neutral, aligned, back)
+			s.previewed = true
+			s.swapPreview(before, aligned, back)
 			s.publish()
-			s.message.Set("Temporary preview")
-			if draft {
-				s.draftBusy = false
-				if revision != s.revision {
-					s.requestDraft()
-				}
-			}
 		}
 	})
-}
-
-func (s *shell) stopTimers() {
-	s.draftBusy = false
-	if s.draftTimer != nil {
-		s.draftTimer.Stop()
-		s.draftTimer = nil
-	}
-	if s.idleTimer != nil {
-		s.idleTimer.Stop()
-		s.idleTimer = nil
-	}
-}
-
-type renderTimer struct{ *time.Timer }
-
-// Expiry is delivered on the UI thread. A stopped timer may already have
-// queued its callback, so check the timer identity again before dispatch.
-func (s *shell) schedule(target **renderTimer, delay time.Duration, draft bool) {
-	timer := &renderTimer{}
-	timer.Timer = time.AfterFunc(delay, func() {
-		s.app.Post(s.ctx, func() {
-			if *target == timer {
-				*target = nil
-				s.render(draft)
-			}
-		})
-	})
-	*target = timer
-}
-
-func (s *shell) adjust() {
-	if s.loading {
-		return
-	}
-	s.requestDraft()
-	if s.idleTimer != nil {
-		s.idleTimer.Stop()
-	}
-	s.schedule(&s.idleTimer, 120*time.Millisecond, false)
-}
-
-func (s *shell) requestDraft() {
-	// Coalesce raw pointer events first. Cancelling on every mouse move
-	// would starve the worker when events arrive faster than it renders.
-	if s.draftBusy {
-		return
-	}
-	if delay := 16*time.Millisecond - time.Since(s.lastDraft); delay <= 0 {
-		if s.draftTimer != nil {
-			s.draftTimer.Stop()
-			s.draftTimer = nil
-		}
-		s.render(true)
-	} else if s.draftTimer == nil {
-		s.schedule(&s.draftTimer, delay, true)
-	}
 }
 
 func process(ctx context.Context, base studio.Base, settings studio.Settings) (*image.RGBA, error) {
@@ -318,25 +229,10 @@ func previewSettings(source studio.Settings, editing bool) (studio.Settings, stu
 	return enhanced, aligned
 }
 
-func (r *resolution) frames(ctx context.Context, base studio.Base, settings, geometry studio.Settings) (*image.RGBA, *image.RGBA, error) {
-	spatial := geometry.Crop != (image.Rectangle{}) || len(geometry.Filters) > 0
-	if !spatial {
-		if len(settings.Filters) == 0 {
-			return r.neutral, r.neutral, nil
-		}
-		// Preserve the parallel linear-light exposure path for interactive drags.
-		if len(settings.Filters) == 1 && settings.Filters[0].Type == "exposure" {
-			dst := image.NewRGBA(r.neutral.Bounds())
-			return dst, r.neutral, r.proxy.Render(ctx, dst, float32(settings.Filters[0].Amount))
-		}
+func (r *resolution) frame(ctx context.Context, size image.Point, settings studio.Settings) (*image.RGBA, error) {
+	if len(settings.Filters) == 1 && settings.Filters[0].Type == "exposure" && settings.Crop.Empty() {
+		dst := image.NewRGBA(r.neutral.Bounds())
+		return dst, r.proxy.Render(ctx, dst, float32(settings.Filters[0].Amount))
 	}
-	enhanced, err := process(ctx, base, settings)
-	if err != nil || !spatial {
-		return enhanced, r.neutral, err
-	}
-	if len(settings.Filters) == len(geometry.Filters) {
-		return enhanced, enhanced, nil
-	}
-	aligned, err := process(ctx, base, geometry)
-	return enhanced, aligned, err
+	return process(ctx, studio.Base{Image: r.neutral, Size: size}, settings)
 }

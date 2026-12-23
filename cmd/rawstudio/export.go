@@ -45,7 +45,7 @@ func (s *shell) newExportForm() *exportForm {
 	if info, err := os.Stat(folder); err != nil || !info.IsDir() {
 		folder = filepath.Dir(s.doc.photo.Path)
 	}
-	defaults := studio.ExportOptions{JPEG: true, Quality: 90, Suffix: "_edited"}
+	defaults := studio.ExportOptions{Private: true, Quality: 90, Suffix: "_edited"}
 	if s.doc.exportOptions != nil {
 		defaults = *s.doc.exportOptions
 	}
@@ -58,7 +58,7 @@ func (s *shell) newExportForm() *exportForm {
 	}
 	f := &exportForm{
 		backEnabled: yui.NewValue(true), folder: yui.NewValue(folder), suffix: yui.NewValue(defaults.Suffix), edge: yui.NewValue(strconv.Itoa(edge)),
-		codec: yui.NewValue(codec), quality: yui.NewValue(float32(max(1, defaults.Quality))), resize: yui.NewValue(defaults.MaxEdge > 0), metadata: yui.NewValue(true),
+		codec: yui.NewValue(codec), quality: yui.NewValue(float32(max(1, defaults.Quality))), resize: yui.NewValue(defaults.MaxEdge > 0), metadata: yui.NewValue(!defaults.Private),
 		valid: yui.NewValue(false), progress: yui.NewValue(float64(0)), summary: yui.NewValue(""), path: yui.NewValue(""), notice: yui.NewValue(""),
 	}
 	for _, v := range []yui.Value[string]{f.folder, f.suffix, f.edge} {

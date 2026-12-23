@@ -90,7 +90,7 @@ func (h *editHistory) append(name string, edit studio.Settings) bool {
 	return overflow && len(h.baseline) == 1
 }
 
-// Cache immutable RGBA frames only. Rebuild linear and draft buffers once
+// Cache immutable RGBA frames only. Rebuild the linear buffer once
 // at the destination, never for intermediate edits.
 func (h *editHistory) remember(f frameState) {
 	if h.cursor < 0 || h.cursor == 0 && len(h.baseline) == 0 {
@@ -137,6 +137,30 @@ func (f frameState) apply(ctx context.Context, edit studio.Settings) (frameState
 	return f, nil
 }
 
+// Spatial edits can change which canvas dimension limits the preview.
+func (f frameState) applyCanvas(ctx context.Context, edit studio.Settings, area image.Point) (frameState, error) {
+	next, err := f.apply(ctx, edit)
+	if err != nil || next.size == f.size {
+		return next, err
+	}
+	size := canvasSize(next.size, area)
+	if next.output.Bounds().Size() == size {
+		return next, nil
+	}
+	fit := func(src *image.RGBA) (*image.RGBA, error) {
+		dst := image.NewRGBA(image.Rectangle{Max: size})
+		return dst, preview.Fit(ctx, src, dst)
+	}
+	same := next.output == next.aligned
+	next.output, err = fit(next.output)
+	if same {
+		next.aligned = next.output
+	} else if err == nil {
+		next.aligned, err = fit(next.aligned)
+	}
+	return next, err
+}
+
 func (h *editHistory) restore(ctx context.Context, d *document, target int) (frameState, error) {
 	f := frameState{d.pristine, d.pristine, d.source.Image.Bounds().Size()}
 	if target < 0 {
@@ -151,14 +175,14 @@ func (h *editHistory) restore(ctx context.Context, d *document, target int) (fra
 	var err error
 	if start < 0 {
 		for _, edit := range h.baseline {
-			if f, err = f.apply(ctx, edit.Edit); err != nil {
+			if f, err = f.applyCanvas(ctx, edit.Edit, d.area); err != nil {
 				return f, err
 			}
 		}
 		start = 0
 	}
 	for _, e := range h.entries[start:target] {
-		if f, err = f.apply(ctx, e.Edit); err != nil {
+		if f, err = f.applyCanvas(ctx, e.Edit, d.area); err != nil {
 			return f, err
 		}
 	}
@@ -170,13 +194,9 @@ func (f frameState) prepare(ctx context.Context) (func(*document), error) {
 	if err != nil {
 		return nil, err
 	}
-	var draft resolution
-	if err = draft.prepare(ctx, linear, preview.DraftEdge); err != nil {
-		return nil, err
-	}
 	return func(d *document) {
 		d.view = resolution{neutral: f.output, proxy: linear}
-		d.draft, d.aligned, d.size = draft, f.aligned, f.size
+		d.aligned, d.size = f.aligned, f.size
 	}, nil
 }
 
@@ -191,6 +211,8 @@ func (s *shell) commitFrame(ctx context.Context, f frameState, commit func() str
 		msg := commit()
 		s.history.remember(f)
 		s.settings = studio.Defaults()
+		s.previewed = false
+		s.showSource.Set(false)
 		s.dirty.Set(s.history.cursor > 0 || s.history.cursor == 0 && len(s.history.baseline) > 0)
 		s.bypass, s.cropping = false, false
 		s.filter.Set("")
@@ -209,7 +231,7 @@ func (s *shell) jump(target int) {
 		if err != nil {
 			return nil, err
 		}
-		return s.commitFrame(ctx, f, func() string { h.cursor = target; return "History restored" })
+		return s.commitFrame(ctx, f, func() string { h.cursor = target; return "" })
 	})
 }
 func (s *shell) undo() {
@@ -225,11 +247,16 @@ func (s *shell) historyRows() []yui.Component {
 		return []yui.Component{yui.Text("No edits yet").Muted()}
 	}
 	rows := []yui.Component{}
-	row := func(index int, label string) {
+	row := func(index int, label, details string) {
+		full := label + details
+		if chars := []rune(details); len(chars) > 30 {
+			details = string(chars[:29]) + "…"
+		}
+		label += details
 		jump := func() { s.jump(index) }
 		if index > h.cursor {
 			future := yui.Text(label).Muted().Size(12).MiddleEllipsis().OnActivate(jump)
-			rows = append(rows, yui.Box(yui.BoxStyle{Height: 26, PaddingX: 8, PaddingY: 4, Align: yui.Stretch}, yui.Tooltip(future, label, yui.TooltipOptions{})))
+			rows = append(rows, yui.Box(yui.BoxStyle{Height: 26, PaddingX: 8, PaddingY: 4, Align: yui.Stretch}, yui.Tooltip(future, full, yui.TooltipOptions{})))
 			return
 		}
 		b := yui.Button(label).Small().OnClick(jump)
@@ -238,17 +265,17 @@ func (s *shell) historyRows() []yui.Component {
 		} else {
 			b.Secondary()
 		}
-		rows = append(rows, yui.Tooltip(b, label, yui.TooltipOptions{}))
+		rows = append(rows, yui.Tooltip(b, full, yui.TooltipOptions{}))
 	}
 	for i := len(h.entries) - 1; i >= 0; i-- {
 		e := h.entries[i]
-		row(i+1, fmt.Sprintf("%d   %s   %s   %s", len(h.baseline)+i+1, e.Time.Format("15:04:05"), e.Name, describeEdit(e.Edit)))
+		row(i+1, fmt.Sprintf("%d   %s   %s   ", len(h.baseline)+i+1, e.Time.Format("15:04:05"), e.Name), describeEdit(e.Edit))
 	}
 	if len(h.baseline) > 0 {
-		row(0, "Earlier edits")
-		row(-1, "Original")
+		row(0, "Earlier edits", "")
+		row(-1, "Original", "")
 	} else {
-		row(0, "Original")
+		row(0, "Original", "")
 	}
 	return rows
 }

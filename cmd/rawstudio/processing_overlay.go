@@ -31,7 +31,7 @@ func (o *processingOverlay) Layout(_ widget.Context, c geometry.Constraints) geo
 	return size
 }
 
-// Consume keys (including Escape), wheel and pointer input even during the delay.
+// Consume keys (including Escape), wheel and pointer input while the spinner is visible.
 func (o *processingOverlay) Event(widget.Context, event.Event) bool { return true }
 
 func (o *processingOverlay) Draw(ctx widget.Context, c widget.Canvas) {

@@ -13,7 +13,7 @@ import (
 func (s *shell) swapPreview(original, aligned, front *image.RGBA) {
 	// Cropping or swapping axes changes the frame, not the native zoom.
 	// Only the resolution of the proxy changes the display scale.
-	scale := float64(s.doc.source.Image.Bounds().Dx()) / float64(s.doc.pristine.Bounds().Dx())
+	scale := float64(s.doc.size.X) / float64(s.doc.view.neutral.Bounds().Dx())
 	if original == s.doc.draft.neutral {
 		scale *= float64(s.doc.view.neutral.Bounds().Dx()) / float64(original.Bounds().Dx())
 	}
@@ -29,8 +29,11 @@ func (s *shell) discard() {
 	if s.loading || s.busy {
 		return
 	}
-	s.stopTimers()
+	s.dragging = false
+	s.previewed = false
+	s.showSource.Set(false)
 	s.invalidate()
+	s.leaveInspection()
 	s.settings = studio.Defaults()
 	s.cropping = s.doc != nil && s.filter.Get() == "Crop"
 	s.bypass = false
@@ -40,50 +43,77 @@ func (s *shell) discard() {
 func (s *shell) restorePreview() {
 	if d := s.doc; d != nil {
 		s.swapPreview(d.pristine, d.aligned, d.view.neutral)
-		s.message.Set("Ready")
+		s.message.Set("")
 		s.publish()
 	}
 }
 
-// Capture input immediately, but avoid flashing a spinner for short jobs.
+// Superseded jobs lose both their status and their delayed overlay.
+func (s *shell) calculate(label string, run func(context.Context) func()) {
+	s.submit(func(ctx context.Context) func() {
+		publish := run(ctx)
+		return func() {
+			s.finishActivity()
+			if publish != nil {
+				publish()
+			}
+			s.checkResize()
+		}
+	})
+	s.message.Set(label)
+	generation := s.generation
+	var overlay *processingOverlay
+	delay := time.AfterFunc(150*time.Millisecond, func() {
+		s.app.Post(s.ctx, func() {
+			if generation != s.generation || s.endActivity == nil {
+				return
+			}
+			s.busy = true
+			overlay = newProcessingOverlay(label)
+			overlay.started = time.Now()
+			s.app.Context().OverlayManager().PushOverlay(overlay, nil)
+		})
+	})
+	s.endActivity = func() {
+		delay.Stop()
+		if overlay != nil {
+			overlay.closed = true
+			s.app.Context().OverlayManager().RemoveOverlay(overlay)
+			s.busy = false
+		}
+		if s.message.Get() == label {
+			s.message.Set("")
+		}
+	}
+}
+
+func (s *shell) finishActivity() {
+	if done := s.endActivity; done != nil {
+		s.endActivity = nil
+		done()
+	}
+}
+
 func (s *shell) runBusy(label string, work func(context.Context) (func(), error)) {
 	if s.busy || s.loading {
 		return
 	}
-	s.stopTimers()
-	s.busy = true
-	ctx := s.app.Context()
-	manager := ctx.OverlayManager()
-	overlay := newProcessingOverlay(label)
-	manager.PushOverlay(overlay, nil)
-	delay := time.AfterFunc(150*time.Millisecond, func() {
-		s.app.Post(s.ctx, func() {
-			if overlay.closed {
-				return
-			}
-			overlay.started = time.Now()
-			overlay.SetNeedsRedraw(true)
-			ctx.InvalidateRect(overlay.Bounds())
-		})
-	})
-	s.submit(func(job context.Context) func() {
+	s.leaveInspection()
+	s.calculate(label, func(job context.Context) func() {
 		finish, err := work(job)
 		return func() {
-			delay.Stop()
-			if err == nil {
-				finish()
-				if !s.exporting {
-					s.updateControls()
-					s.refreshHistory()
-					s.publish()
-				}
-			}
-			overlay.closed = true
-			manager.RemoveOverlay(overlay)
-			s.busy = false
 			if err != nil {
 				s.message.Set(err.Error())
 				s.app.ShowError(label, err)
+				return
+			}
+			s.committing = true
+			finish()
+			s.committing = false
+			if !s.exporting {
+				s.updateControls()
+				s.refreshHistory()
+				s.publish()
 			}
 		}
 	})
@@ -113,22 +143,30 @@ func editedSize(size image.Point, edit studio.Settings) image.Point {
 
 func (s *shell) apply() {
 	d := s.doc
-	edit, _ := previewSettings(s.settings, false)
+	edit, geometry := previewSettings(s.settings, false)
 	if len(edit.Filters) == 0 && edit.Crop.Empty() {
 		s.message.Set("No changes to apply")
 		return
 	}
 	name := s.filter.Get()
+	reuse := s.previewed && edit.Crop.Empty() && len(geometry.Filters) == 0
+	front := s.front
 	s.runBusy("Applying "+name, func(ctx context.Context) (func(), error) {
-		f, err := (frameState{d.view.neutral, d.aligned, d.size}).apply(ctx, edit)
-		if err != nil {
-			return nil, err
+		f := frameState{d.view.neutral, d.aligned, d.size}
+		if reuse {
+			f.output = front
+		} else {
+			var err error
+			f, err = f.applyCanvas(ctx, edit, d.area)
+			if err != nil {
+				return nil, err
+			}
 		}
 		return s.commitFrame(ctx, f, func() string {
 			if s.history.append(name, edit) {
 				return "History limited to the last 500 edits"
 			}
-			return name + " applied"
+			return ""
 		})
 	})
 }

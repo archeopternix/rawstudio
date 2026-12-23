@@ -14,6 +14,7 @@ import (
 
 type openRequest struct {
 	path, source, calibration, approvedDigest string
+	area                                      image.Point
 }
 type openedDocument struct {
 	doc         *document
@@ -118,7 +119,7 @@ func (s *shell) readDocument(ctx context.Context, req openRequest) (openedDocume
 			}
 		}
 	}
-	d, err := s.decode(ctx, photo, result.calibration)
+	d, err := s.decode(ctx, photo, result.calibration, req.area)
 	if err != nil {
 		return result, err
 	}

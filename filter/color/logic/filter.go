@@ -51,8 +51,15 @@ func (Filter) Build(a api.Adjustment, frame image.Rectangle) (filters.Filter, er
 func Estimate(rgb [3]float64) [3]int {
 	y := .2126*rgb[0] + .7152*rgb[1] + .0722*rgb[2]
 	var result [3]int
+	// Scale all channels together to preserve luminance. Bound the largest
+	// additive correction to avoid tinting shadows in bright scenes.
+	spread := max(math.Abs(y-rgb[0]), math.Abs(y-rgb[1]), math.Abs(y-rgb[2]))
+	if spread < .003 {
+		return result
+	}
+	gain := min(500., 16/spread)
 	for i, v := range rgb {
-		result[i] = max(-100, min(100, int(math.Round(1000*(y-v)))))
+		result[i] = int(math.Round(gain * (y - v)))
 	}
 	return result
 }

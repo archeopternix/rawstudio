@@ -26,7 +26,7 @@
 // include a source path digest to distinguish identical basenames.
 //
 // Export preserves the source and writes a new 16-bit sRGB PNG or 8-bit JPEG
-// with a metadata companion. Preflight checks batch targets before rendering.
+// with an optional metadata companion. Preflight checks batch targets before rendering.
 // Publication checks collisions again and does not replace existing output.
 // The RAW working allocation limit applies to development. Decode, filtering
 // and the desktop allocate additional memory.
