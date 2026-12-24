@@ -1,0 +1,18 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  release:
+    permissions:
+      contents: write
+    uses: archeopternix/go-build-workflows/.github/workflows/go-release.yml@6a0af0775d88a2efe1987d2d96d4a857033d65ad
+    with:
+      main-package: ./cmd/rawstudio
+      binary-name: rawstudio
+      targets: windows/amd64
+      ldflags: "-s -w"
+      windows-gui: true
+      goyui-close-veto: true

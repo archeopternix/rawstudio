@@ -2,6 +2,10 @@
 
 GoRAW Studio is a Windows-first RAW developer and photo restoration application. The command-line exporter reads existing edit settings beside the source or in a project folder. It targets Panasonic DMC-LX10 and DMC-LX15 RW2 captures and supports Kodak Photo CD, sRGB JPEG and PNG editing.
 
+## Install on Windows
+
+Download `rawstudio_<tag>_windows_amd64.zip` and `checksums.txt` from the same [GitHub release](https://github.com/archeopternix/rawstudio/releases). In PowerShell, run `Get-FileHash .\rawstudio_v2.0.0_windows_amd64.zip -Algorithm SHA256` with the downloaded filename. Compare the hash with the matching line in `checksums.txt` before extracting the ZIP. Open the extracted folder and launch `rawstudio.exe`.
+
 ## Build and run
 
 Install Go 1.27.3 or later and Git. From the repository root in PowerShell, build with the GoYUI close-veto patch so the window can warn before discarding unsaved edits.
@@ -12,6 +16,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
 ```
 
 In VS Code, select **GoRAW Studio (debug)** and press **F5** to build and start the application. This debug build skips the GoYUI close-veto patch, so closing the window may discard unsaved edits without warning. See the [desktop GoDoc](cmd/rawstudio/doc.go) and [processing GoDoc](internal/studio/doc.go) for implementation details.
+
+### Publish a release
+
+From the commit to release, push a new version tag. For example, to publish version 2.0.0, run `git tag v2.0.0` followed by `git push origin v2.0.0`. Use a prerelease tag such as `v2.0.0-rc.1` for a release candidate.
+
+The [release workflow](.github/workflows/release.yml) runs vet and tests, then builds the Windows AMD64 GUI with CGO disabled and the GoYUI close-veto patch applied. It publishes a ZIP containing `rawstudio.exe`, `README.md` and `LICENSE`, plus a separate SHA-256 checksum file.
 
 ### Single-image editor
 
