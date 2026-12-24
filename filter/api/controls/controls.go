@@ -15,6 +15,15 @@ func Fields(e api.Editor, params ...api.Parameter) []yui.Component {
 			items = append(items, yui.CheckboxWith(p.Label, yui.NewValue(a.Enabled), yui.CheckboxOptions{OnChange: func(v bool) { a.Enabled = v; e.Change(true) }}))
 			continue
 		}
+		if p.Max == 1 && p.Min >= -1 && p.Default.Amount == 0 {
+			v := yui.NewValue(float32(a.Amount * 100))
+			items = append(items, GradientSlider(p.Label, "%+d", v, float32(p.Min*100), 100, 1, 0, 0x444444, 0xffffff, func(final bool) {
+				a.Amount = float64(v.Get()) / 100
+				a.Enabled = p.Default.Enabled || a.Amount != 0
+				e.Change(final)
+			}))
+			continue
+		}
 		zero := float32(p.Default.Amount)
 		v := yui.NewValue(float32(a.Amount))
 		set := func(x float32, final bool) {
@@ -23,7 +32,7 @@ func Fields(e api.Editor, params ...api.Parameter) []yui.Component {
 			e.Change(final)
 		}
 		items = append(items, yui.Box(yui.BoxStyle{Horizontal: true}, yui.Expanded(yui.Text(p.Label).Helper()), yui.TextFunc(func() string { return fmt.Sprintf("%.2f", v.Get()) }, yui.Observe(v)).Monospace()),
-			yui.SliderWithOptions(p.Label, float32(p.Min), float32(p.Max), .01, v, yui.SliderOptions{Reset: &zero, Wheel: true, OnChange: func(x float32) { set(x, false) }, OnEnd: func(x float32) { set(x, true) }, OnCancel: func(x float32) { set(x, true) }}))
+			yui.SliderWithOptions(p.Label, float32(p.Min), float32(p.Max), .01, v, yui.SliderOptions{Reset: &zero, Wheel: true, Track: track(p.Label, 0x252525, 0xffffff), TrackHeight: 3, OnChange: func(x float32) { set(x, false) }, OnEnd: func(x float32) { set(x, true) }, OnCancel: func(x float32) { set(x, true) }}))
 	}
 	return items
 }
@@ -53,9 +62,30 @@ func GradientSlider(label, format string, value yui.Value[float32], lo, hi, step
 		change(final)
 	}
 	slider := yui.SliderWithOptions(label, lo, hi, step, value, yui.SliderOptions{
-		Wheel: true, Reset: &reset, TrackHeight: 4,
-		Track:    []yui.TrackStop{{At: 0, Color: yui.RGB(left)}, {At: .5, Color: yui.RGB(0xaaaaaa)}, {At: 1, Color: yui.RGB(right)}},
+		Wheel: true, Reset: &reset, TrackHeight: 3,
+		Track:    track(label, left, right),
 		OnChange: func(v float32) { update(v, false) }, OnEnd: func(v float32) { update(v, true) }, OnCancel: func(v float32) { update(v, true) },
 	})
 	return yui.Box(yui.BoxStyle{Align: yui.Stretch, Gap: 4}, yui.Box(yui.BoxStyle{Horizontal: true}, yui.Expanded(yui.Text(label).Helper()), display), slider)
+}
+func track(label string, left, right uint32) []yui.TrackStop {
+	colors := []uint32{left, 0xe8e8e8, right}
+	switch label {
+	case "Saturation":
+		colors = []uint32{0x4a4a4a, 0x666666, 0x888888, 0xaaaaaa, 0xe8e8e8, 0xe85a50, 0xffcb45, 0x46c86a, 0x458cff}
+	case "Vibrance":
+		colors = []uint32{0x68676e, 0xb6aaa0, 0xff7840}
+	case "Temperature":
+		colors = []uint32{0x4a86c8, 0xe8e8e8, 0xe0a044}
+	}
+	stops := make([]yui.TrackStop, len(colors))
+	for i, c := range colors {
+		stops[i] = yui.TrackStop{At: float32(i) / float32(len(colors)-1), Color: yui.RGB(c)}
+	}
+	return stops
+}
+
+func Percent(label string, value *int, lo, reset int, change func(bool)) yui.Component {
+	v := yui.NewValue(float32(*value))
+	return GradientSlider(label, "%+d", v, float32(lo), 100, 1, float32(reset), 0x494949, 0xffffff, func(final bool) { *value = int(v.Get()); change(final) })
 }

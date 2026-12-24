@@ -130,3 +130,29 @@ func (src *Image) Render(ctx context.Context, dst *image.RGBA, ev float32) error
 		}
 	})
 }
+
+// Sample averages an opaque 5x5 patch in linear RGB.
+func (src *Image) Sample(p image.Point) ([3]float64, bool) {
+	var rgb [3]float64
+	var count float64
+	r := image.Rect(p.X-2, p.Y-2, p.X+3, p.Y+3).Intersect(image.Rectangle{Max: src.Size})
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			v := src.pixels[y*src.Size.X+x]
+			if v.a != 1 {
+				continue
+			}
+			rgb[0] += float64(v.r)
+			rgb[1] += float64(v.g)
+			rgb[2] += float64(v.b)
+			count++
+		}
+	}
+	if count == 0 {
+		return rgb, false
+	}
+	for i := range rgb {
+		rgb[i] /= count
+	}
+	return rgb, min(rgb[0], rgb[1], rgb[2]) > .0001 && max(rgb[0], rgb[1], rgb[2]) < .995
+}

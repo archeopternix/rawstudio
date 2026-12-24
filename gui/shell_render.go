@@ -172,8 +172,23 @@ func (s *shell) loadDocument(req openRequest) {
 func (s *shell) render() {
 	d := s.doc
 	settings, _ := previewSettings(s.settings, s.cropping)
+	draft := s.dragging && s.filter.Get() != "Sharpen" && !(len(settings.Filters) == 1 && settings.Filters[0].Type == "exposure")
+	cached := d.draft
 	run := func(ctx context.Context) func() {
 		r := &d.view
+		if draft {
+			size := canvasSize(r.neutral.Bounds().Size(), image.Pt(512, 512))
+			if size != r.neutral.Bounds().Size() {
+				if cached.neutral == nil {
+					small := image.NewRGBA(image.Rectangle{Max: size})
+					if err := preview.Fit(ctx, r.neutral, small); err != nil {
+						return nil
+					}
+					cached.neutral = small
+				}
+				r = &cached
+			}
+		}
 		back, warning, err := r.frame(ctx, d.size, settings)
 		var before, aligned *image.RGBA
 		if err == nil {
@@ -188,7 +203,10 @@ func (s *shell) render() {
 				s.processingError(err)
 				return
 			}
-			s.previewed = true
+			if draft {
+				d.draft = cached
+			}
+			s.previewed = !draft
 			s.swapPreview(before, aligned, back)
 			if warning != "" {
 				s.message.Set(warning)
@@ -253,7 +271,7 @@ func previewSettings(source studio.Settings, editing bool) (studio.Settings, stu
 }
 
 func (r *resolution) frame(ctx context.Context, size image.Point, settings studio.Settings) (*image.RGBA, string, error) {
-	if len(settings.Filters) == 1 && settings.Filters[0].Type == "exposure" && settings.Crop.Empty() {
+	if r.proxy != nil && len(settings.Filters) == 1 && settings.Filters[0].Type == "exposure" && settings.Crop.Empty() {
 		dst := image.NewRGBA(r.neutral.Bounds())
 		return dst, "", r.proxy.Render(ctx, dst, float32(settings.Filters[0].Amount))
 	}

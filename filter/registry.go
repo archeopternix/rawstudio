@@ -37,7 +37,7 @@ func init() {
 func Lookup(id string) (Operation, bool) { o, ok := operations[id]; return o, ok }
 func Defaults() []api.Adjustment {
 	var steps []api.Adjustment
-	for _, id := range []string{"black_frame", "vignette", "straighten", "rotate", "flip_x", "flip_y", "white_balance", "color_cast", "film_fade", "auto_levels", "exposure", "contrast", "gamma", "shadows", "highlights", "saturation", "vibrance", "sharpen"} {
+	for _, id := range []string{"black_frame", "vignette", "straighten", "rotate", "flip_x", "flip_y", "white_balance", "color_cast", "film_fade", "auto_levels", "exposure", "contrast", "gamma", "shadows", "highlights", "whites", "blacks", "curve", "saturation", "vibrance", "clarity", "texture", "dehaze", "hsl", "noise", "creative_vignette", "grain", "sharpen"} {
 		steps = append(steps, operations[id].Default)
 	}
 	return steps

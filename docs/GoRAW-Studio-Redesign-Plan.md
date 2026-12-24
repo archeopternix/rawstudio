@@ -1,6 +1,6 @@
 # GoRAW Studio 2.0 implementation plan
 
-This backlog tracks outstanding work and verification. Phase numbers refer to the [redesign concept](GoRAW-Studio-Redesign-Concept.md). The [README](../README.md) describes the current workflow and the [desktop documentation](../cmd/rawstudio/doc.go) describes rendering and history.
+Phase and section numbers refer to the [redesign concept](GoRAW-Studio-Redesign-Concept.md). See the [README](../README.md) for the current workflow and the [desktop documentation](../gui/doc.go) for rendering and history.
 
 ## Implementation constraints
 
@@ -8,36 +8,49 @@ This backlog tracks outstanding work and verification. Phase numbers refer to th
 - Obtain explicit approval before adding direct GoGPU usage, including native widgets that require it. Explain which capability GoYUI lacks.
 - Obtain approval before substantial architectural or breaking changes. Do not create or modify tests without an explicit request.
 
+## Filter implementation status
+
+The [desktop rail](../gui/filters.go) exposes seven panels. The [processing registry](../filter/registry.go) also supports operations used by saved edits. The tables compare §7 with the [go-photofilters v0.0.1 catalog](https://github.com/archeopternix/go-photofilters/blob/v0.0.1/README.md#filters) pinned in [go.mod](../go.mod).
+
+### Missing filters and processing operations
+
+| Filter | Current support | Remaining work |
+| --- | --- | --- |
+| Clarity | Empty module | Implement clarity, texture and dehaze. |
+| HSL | Empty module | Add hue, saturation and luminance adjustments for each of eight color bands. |
+| Noise Reduction | Empty module | Add luminance, color and detail controls. |
+| Tone | Exposure, contrast, shadows, highlights and Auto Tune | Add whites and blacks. Keep exposure in Tone. |
+| Tone Curve | Gamma adjustment | Add a six-point curve and channel selector. Preserve existing gamma edits. |
+| Effects | Film fade and optical vignette correction exist. The panel is absent from the rail. | Integrate the existing panel. Add grain and creative vignette amount and midpoint controls. |
+
+### Existing desktop filters
+
+| Panel | Processing to reuse |
+| --- | --- |
+| Crop and Rotation | Crop, rotate, flip and straighten |
+| White Balance | White balance with temperature and tint |
+| Color | Saturation, vibrance and color cast correction |
+| Sharpen | Unsharp masking with automatic and manual settings |
+
 ## Remaining implementation
 
-### Phase 4 — Filter controls
+### Phase 4 — Filter processing and desktop controls
 
-- Finish remaining graded tracks, curve editing and white balance sampling.
-- Verify formatting, double-click reset, Alt-reset and the interaction budget with combined filters.
+- Add missing image operations in go-photofilters first. Connect them through the filter modules, then expose their controls in the desktop rail. Effects integration can proceed with the existing corrections.
+- Keep optical vignette correction independent of creative vignetting. Reuse black frame detection for scan processing and preserve Auto Levels for saved edits. Auto Tune already writes explicit Tone values.
+- Finish graded slider tracks, interactive curve editing and white balance sampling.
 
-### Phase 6 — Presets
 
-- Implement validated `.gorawpreset` persistence, recent presets and dirty-state handling per §10. Preserve applied edit order, earlier edits and the selected history position.
-- Verify save, reset and reload restore the same preview and history position. Reject invalid files without changing the open document.
+## RAW development and calibration
 
-### Phase 8 — Polish and final verification
+Keep camera calibration in RAW import and development. Remove the standalone Calibration panel from the 2.0 filter backlog.
 
-- Complete the remaining §15 shortcuts, focus traversal, tooltips, control states, English string extraction, reduced motion and window and panel state persistence.
-- Review rail selection fill and comparison labels against §6. Check unsaved-change protection across edit types and routes.
-- Finish the §14 checklist, including keyboard-only open, adjust, undo and export. Recheck F5 startup, the patched Windows build and CLI compatibility.
+- go-rawdecode reads sensor data and metadata. [RawStudio](../internal/studio/processing.go) validates the capture profile and supplies the matrix profile and sensor levels to go-rawdevelop.
+- Preserve [supported camera defaults](../internal/studio/lx.go), custom profiles via `-calibration` and [profile matching when reopening projects](../internal/studio/desktop_project.go). RGB inputs bypass RAW calibration.
 
-## Outstanding verification
 
-- **Phases 1–3** — Check continuous resize, divider responsiveness, flicker and default-frame identity on reference hardware. Measure §8 latency. The Sony ARW target requires decoder support or a separately documented supported RAW fixture with calibration.
-- **Phase 5** — Verify 100 Apply operations followed by 100 undos restore the original pixels. Jump from step 50 to 3 with one publication. Check branch truncation, rollover at 500, collapse and reopen, geometry restoration and export after undo.
-- **Phase 7** — Exercise the desktop folder picker, invalid destinations, JPEG quality 90, 16-bit PNG, retry and Open folder. Measure cancellation through actual worker completion against the 200 ms target during development, filtering, resizing and encoding. Check cleanup of incomplete images and metadata.
 
-## Phase v2.0 — Advanced Filters
+## Deferred functionality
 
-- Complete the Clarity, HSL, Noise Reduction and Calibration panels.
-- Reintroduce Sharpening and Effects in the desktop sidebar after reviewing their controls and preview performance.
-- Verify Apply, Reset, history, project restoration and full-resolution export across all six panels. Maintain compatibility with the existing processing operations and RAW calibration workflow.
-
-## Deferred export options
-
-TIFF, WebP, additional color profiles, subsampling, compression controls and filename templates remain in the §11 concept backlog.
+- Creative RGB primary adjustments remain separate from RAW camera calibration.
+- TIFF, WebP, additional color profiles, subsampling, compression controls and filename templates remain in the §11 export backlog.

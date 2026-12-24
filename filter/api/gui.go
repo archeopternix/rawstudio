@@ -8,6 +8,7 @@ type Overlay[C, V any] interface {
 	Canvas(Editor, image.Image, V, func(image.Rectangle)) C
 }
 type Editor struct {
+	PickBalance    func()
 	AutoTune       func()
 	Steps          []Adjustment
 	Crop           *image.Rectangle

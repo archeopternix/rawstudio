@@ -37,6 +37,7 @@ func (Panel) Panel(e api.Editor) yui.Component {
 		names[i] = p.name
 	}
 	items := []yui.Component{
+		yui.Button("Pick neutral point").Secondary().OnClick(e.PickBalance),
 		yui.Button("Auto White Balance").OnClick(func() { e.Analyze("white_balance") }),
 		yui.DropdownWith("Preset", "White balance preset", names, selected, func(i int, _ string) {
 			if i <= 0 || i >= len(presets) {

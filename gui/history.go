@@ -203,6 +203,7 @@ func (f frameState) prepare(ctx context.Context) (func(*document), error) {
 		return nil, err
 	}
 	return func(d *document) {
+		d.draft = resolution{}
 		d.view = resolution{neutral: f.output, proxy: linear}
 		d.aligned, d.size = f.aligned, f.size
 	}, nil

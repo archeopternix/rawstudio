@@ -16,6 +16,6 @@ func (Panel) Panel(e api.Editor) yui.Component {
 	items := []yui.Component{yui.Button("Auto Tune").OnClick(e.AutoTune)}
 	items = append(items, controls.Fields(e, ev...)...)
 	items = append(items, yui.Separator())
-	items = append(items, controls.Fields(e, tone[:3]...)...)
+	items = append(items, controls.Fields(e, tone[:len(tone)-1]...)...)
 	return controls.WithReset(e, append(ev, tone...), items)
 }

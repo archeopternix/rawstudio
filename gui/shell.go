@@ -16,6 +16,7 @@ import (
 )
 
 type shell struct {
+	pickingBalance                       bool
 	pcd                                  studio.PCDSettings
 	exports                              exportQueue
 	queueControls                        *yui.Region
@@ -301,10 +302,15 @@ func (s *shell) parameters() yui.Component {
 				return "Filters"
 			}
 			return s.filter.Get()
-		}, yui.Observe(s.filter)).Bold().Size(13), yui.Separator(), yui.Expanded(yui.Scroll().Children(s.controls)))
+		}, yui.Observe(s.filter)).Bold().Size(13), yui.Separator(), yui.Expanded(s.controls))
 }
 
 func (s *shell) parameterBody() yui.Component {
+	// Replace the scroll offset with the panel when leaving a long filter like HSL.
+	return yui.Scroll().Children(s.parameterContent())
+}
+
+func (s *shell) parameterContent() yui.Component {
 	if s.loading {
 		return yui.Text("Loading…").Muted()
 	}
@@ -326,7 +332,7 @@ func (s *shell) parameterBody() yui.Component {
 }
 
 func (s *shell) editor() api.Editor {
-	return api.Editor{Steps: s.settings.Filters, Crop: &s.settings.Crop, Size: s.doc.size, Detect: s.detect, Analyze: s.analyzeColor, AutoTune: s.autoTune, AutoStraighten: s.autoStraighten, Change: s.change, Refresh: s.updateControls}
+	return api.Editor{PickBalance: func() { s.pickingBalance = true; s.message.Set("Click a neutral gray area in the preview") }, Steps: s.settings.Filters, Crop: &s.settings.Crop, Size: s.doc.size, Detect: s.detect, Analyze: s.analyzeColor, AutoTune: s.autoTune, AutoStraighten: s.autoStraighten, Change: s.change, Refresh: s.updateControls}
 }
 
 func (s *shell) change(final bool) {
@@ -334,7 +340,7 @@ func (s *shell) change(final bool) {
 	s.previewed = false
 	s.dragging = !final
 	s.invalidate()
-	if (!final && s.filter.Get() != "Sharpen") || s.loading || s.doc == nil {
+	if s.loading || s.doc == nil || (!final && s.filter.Get() == "Rotation") {
 		return
 	}
 	s.leaveInspection()

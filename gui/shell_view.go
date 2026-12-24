@@ -68,6 +68,7 @@ func (s *shell) bindKeys() {
 }
 
 func (s *shell) updateControls() {
+	s.pickingBalance = false
 	s.loaded.Set(s.doc != nil && !s.loading)
 	if s.exporting {
 		return
@@ -134,7 +135,7 @@ func (s *shell) viewer() yui.Component {
 		return viewport("No image open")
 	}
 	view := boundedView{s.view, s.first.Get(), s.viewportSize}
-	opts := media.ViewportOptions{Label: "Image preview", View: view, Compare: s.second, Split: s.split, MinSplit: .15, MaxSplit: .85}
+	opts := media.ViewportOptions{Label: "Image preview", OnPick: s.pickBalance, View: view, Compare: s.second, Split: s.split, MinSplit: .15, MaxSplit: .85}
 	label := func(text string) yui.Component {
 		return yui.Expanded(yui.Box(yui.BoxStyle{Horizontal: true}, yui.Expanded(yui.Box(yui.BoxStyle{})),
 			yui.Text(text).Size(11).Bold().Helper(), yui.Expanded(yui.Box(yui.BoxStyle{}))))

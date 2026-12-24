@@ -2,6 +2,7 @@ package gui
 
 import (
 	"context"
+	"image"
 
 	"github.com/archeopternix/rawstudio/filter"
 	"github.com/archeopternix/rawstudio/filter/api"
@@ -59,4 +60,27 @@ func (s *shell) analyzeColor(kind string) {
 			}
 		}
 	})
+}
+func (s *shell) pickBalance(p image.Point) {
+	if !s.pickingBalance || s.filter.Get() != "White Balance" || s.doc == nil || s.loading || s.busy {
+		return
+	}
+	src := s.doc.view.proxy
+	b := s.first.Get().Bounds()
+	if !p.In(b) {
+		return
+	}
+	p = p.Sub(b.Min)
+	rgb, ok := src.Sample(image.Pt(p.X*src.Size.X/b.Dx(), p.Y*src.Size.Y/b.Dy()))
+	if !ok {
+		s.warning("Pick an unclipped neutral area")
+		return
+	}
+	balance := wb.Estimate(rgb)
+	a := s.editor().Step("white_balance")
+	a.Balance = &balance
+	a.Enabled = balance.Kelvin != api.NeutralKelvin || balance.Tint != 0
+	s.message.Set("")
+	s.updateControls()
+	s.change(true)
 }

@@ -49,9 +49,13 @@ type Adjustment struct {
 	SwapAxes bool `json:"swap_axes,omitempty"`
 	// Nil preserves automatic estimation for older settings. Replace values
 	// atomically so published snapshots never share mutable slider state.
-	Balance *Balance `json:"balance,omitempty"`
-	Cast    *[3]int  `json:"cast,omitempty"`
-	Sharpen *Sharpen `json:"sharpen,omitempty"`
+	Balance  *Balance                  `json:"balance,omitempty"`
+	Cast     *[3]int                   `json:"cast,omitempty"`
+	HSL      *filters.HSL              `json:"hsl,omitempty"`
+	Curve    *filters.ToneCurve        `json:"curve,omitempty"`
+	Noise    *filters.NoiseReduction   `json:"noise,omitempty"`
+	Vignette *filters.CreativeVignette `json:"creative_vignette,omitempty"`
+	Sharpen  *Sharpen                  `json:"sharpen,omitempty"`
 }
 type Parameter struct {
 	Default  Adjustment
@@ -61,6 +65,18 @@ type Parameter struct {
 }
 
 func (p Parameter) Valid(a Adjustment) bool {
+	if a.HSL != nil && (a.Type != "hsl" || a.HSL.Validate() != nil) {
+		return false
+	}
+	if a.Curve != nil && (a.Type != "curve" || a.Curve.Validate() != nil) {
+		return false
+	}
+	if a.Noise != nil && (a.Type != "noise" || a.Noise.Validate() != nil) {
+		return false
+	}
+	if a.Vignette != nil && (a.Type != "creative_vignette" || a.Vignette.Validate() != nil) {
+		return false
+	}
 	if a.Sharpen != nil {
 		if a.Type != "sharpen" {
 			return false
