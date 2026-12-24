@@ -41,6 +41,8 @@ For output sharpening, apply Sharpen last. Both desktop and CLI exports then res
 
 ### History
 
+Choose **Auto** beside **Reload** to restore the last applied image. Apply or discard pending adjustments first. Auto checks for scan borders, crops reliable detections and estimates corrections on the resulting preview using the Natural preset. Each correction adds its own history step. Press **Esc** during processing to cancel the whole operation. Reopening a project or exporting reuses the saved values.
+
 Each successful **Apply** adds one step. Press **Ctrl+Z** to undo and **Ctrl+Shift+Z** or **Ctrl+Y** to redo. Click a history entry to restore that state directly. The newest entries appear first. The highlighted entry is current and dimmed entries are available to redo. Collapse the panel by clicking its header.
 
 History details show up to 30 characters. Hover for the complete text. **Back to original** restores the loaded image. You can still redo edits until you apply a new filter. Applying a filter from an earlier position replaces the redo branch. The panel retains the latest 500 steps individually and groups older edits into **Earlier edits**. Save editable project metadata during export to reopen this history later.
@@ -51,6 +53,8 @@ Open **Export** with **Ctrl+E**. The preview and output include applied edits th
 
 - New exports default to **JPEG** at quality **93** with **Limit long edge** off. You can also choose **16-bit PNG**. Both use sRGB.
 - Leave **Limit long edge** off for full resolution. Enabling it reduces larger images without enlarging smaller ones.
+- During the session, new images reuse your format, filename suffix, long-edge setting and pixel value, and metadata choice. Reopened projects start with their saved settings.
+- **New** immediately clears the canvas and discards unsaved edits without asking for confirmation. Active and queued exports continue.
 - The first desktop export starts in the source folder. The folder picker remembers your last selection across images until the application exits. Choose an existing writable directory. The default `_edited` suffix keeps the original filename distinct. Review the resolved filename and dimensions before exporting.
 - **Save editable project metadata** defaults to off. Enable it to save a `.metadata.json` companion with local paths, source identity, camera details and edit history. With it off, export writes only the image with its sRGB color information.
 - Choose **Export image** to begin. **Cancel** or **Esc** requests cancellation. After success, choose **Open folder** or **Export again**. Existing images and metadata files are protected from replacement.

@@ -169,28 +169,26 @@ func (s *shell) exportActions() yui.Component {
 }
 
 func (s *shell) newCanvas() {
-	s.confirm("Start a new canvas and discard unsaved edits?", func() {
-		s.invalidate()
-		s.doc = nil
-		s.native = nil
-		s.original, s.aligned, s.front = nil, nil, nil
-		s.first.Set(nil)
-		s.second.Set(nil)
-		s.output.Set(nil)
-		s.view.Set(media.ViewportState{})
-		s.split.Set(.5)
-		s.showSource.Set(false)
-		s.history = editHistory{}
-		s.settings = studio.Defaults()
-		s.dirty.Set(false)
-		s.loaded.Set(false)
-		s.filename.Set("Untitled")
-		s.details.Set("Develop")
-		s.message.Set("Ready")
-		s.filter.Set("Tone")
-		s.route()
-		s.export = nil
-	})
+	s.invalidate()
+	s.doc = nil
+	s.native = nil
+	s.original, s.aligned, s.front = nil, nil, nil
+	s.first.Set(nil)
+	s.second.Set(nil)
+	s.output.Set(nil)
+	s.view.Set(media.ViewportState{})
+	s.split.Set(.5)
+	s.showSource.Set(false)
+	s.history = editHistory{}
+	s.settings = studio.Defaults()
+	s.dirty.Set(false)
+	s.loaded.Set(false)
+	s.filename.Set("Untitled")
+	s.details.Set("Develop")
+	s.message.Set("Ready")
+	s.filter.Set("Tone")
+	s.route()
+	s.export = nil
 }
 
 type statusSpinner struct {

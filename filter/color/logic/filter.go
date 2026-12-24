@@ -35,6 +35,9 @@ func (Filter) Build(a api.Adjustment, frame image.Rectangle) (filters.Filter, er
 		cfg.Amount = a.Amount
 		return filters.NewVibrance(cfg)
 	case "color_cast":
+		if a.ColorCast != nil {
+			return filters.NewColorCast(*a.ColorCast)
+		}
 		if a.Cast == nil {
 			return filters.NewColorCast()
 		}

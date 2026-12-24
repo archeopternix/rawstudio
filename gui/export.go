@@ -17,6 +17,13 @@ import (
 	"github.com/archeopternix/rawstudio/internal/ui/theme"
 )
 
+// Keep the last valid pixel count even while resizing is off.
+type exportPreferences struct {
+	jpeg, resize, metadata bool
+	suffix                 string
+	edge                   int
+}
+
 type exportForm struct {
 	job                                         *exportJob
 	folder, suffix, edge, summary, path, notice yui.Value[string]
@@ -36,13 +43,21 @@ func (s *shell) newExportForm() *exportForm {
 	}
 	defaults := studio.DefaultExportOptions()
 	defaults.Private, defaults.Suffix = true, "_edited"
+	edge := 2048
+	if p := s.exportPrefs; p != nil {
+		defaults.JPEG, defaults.Suffix, defaults.Private = p.jpeg, p.suffix, !p.metadata
+		edge = p.edge
+		if p.resize {
+			defaults.MaxEdge = edge
+		}
+	}
 	if s.doc.exportOptions != nil {
 		defaults = *s.doc.exportOptions
 		if defaults.Quality == 0 {
 			defaults.Quality = studio.DefaultExportOptions().Quality
 		}
 	}
-	codec, edge := 0, 2048
+	codec := 0
 	if !defaults.JPEG {
 		codec = 1
 	}
@@ -54,17 +69,36 @@ func (s *shell) newExportForm() *exportForm {
 		codec: yui.NewValue(codec), quality: yui.NewValue(float32(max(1, defaults.Quality))), resize: yui.NewValue(defaults.MaxEdge > 0), metadata: yui.NewValue(!defaults.Private),
 		valid: yui.NewValue(false), summary: yui.NewValue(""), path: yui.NewValue(""), notice: yui.NewValue(""),
 	}
-	for _, v := range []yui.Value[string]{f.folder, f.suffix, f.edge} {
-		v.SubscribeForever(func(string) { s.validateExport(f) })
-	}
+	prefs := exportPreferences{jpeg: defaults.JPEG, suffix: defaults.Suffix, resize: defaults.MaxEdge > 0, edge: edge, metadata: !defaults.Private}
+	f.codec.SubscribeForever(func(v int) { prefs.jpeg = v == 0; s.exportPrefs = &prefs })
+	f.resize.SubscribeForever(func(v bool) { prefs.resize = v; s.exportPrefs = &prefs })
+	f.suffix.SubscribeForever(func(v string) {
+		if (studio.ExportOptions{Suffix: v}).Validate() == nil && !hasControlCharacter(v) {
+			prefs.suffix = v
+			s.exportPrefs = &prefs
+		}
+		s.validateExport(f)
+	})
+	f.edge.SubscribeForever(func(v string) {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 0 && (studio.ExportOptions{MaxEdge: n}).Validate() == nil {
+			prefs.edge = n
+			s.exportPrefs = &prefs
+		}
+		s.validateExport(f)
+	})
+	f.folder.SubscribeForever(func(string) { s.validateExport(f) })
 	f.quality.SubscribeForever(func(float32) { s.validateExport(f) })
-	f.metadata.SubscribeForever(func(bool) { s.validateExport(f) })
+	f.metadata.SubscribeForever(func(v bool) { prefs.metadata = v; s.exportPrefs = &prefs; s.validateExport(f) })
 	return f
+}
+
+func hasControlCharacter(s string) bool {
+	return strings.IndexFunc(s, func(r rune) bool { return r < 32 }) >= 0
 }
 
 func (f *exportForm) options() (studio.ExportOptions, error) {
 	o := studio.ExportOptions{Directory: strings.TrimSpace(f.folder.Get()), Suffix: f.suffix.Get(), JPEG: f.codec.Get() == 0, Quality: int(f.quality.Get()), Private: !f.metadata.Get()}
-	if strings.IndexFunc(o.Suffix, func(r rune) bool { return r < 32 }) >= 0 {
+	if hasControlCharacter(o.Suffix) {
 		return o, errors.New("Invalid filename suffix")
 	}
 	if o.Directory == "" {

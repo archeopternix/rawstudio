@@ -76,7 +76,7 @@ func (p *Project) validate() error {
 	if p.Cursor < 0 || p.Cursor > len(p.History) || p.Cursor != 0 && p.Cursor < len(p.History)-HistoryLimit {
 		return errors.New("invalid history position")
 	}
-	if err := p.Export.validate(); err != nil {
+	if err := p.Export.Validate(); err != nil {
 		return err
 	}
 	for i, step := range p.History {

@@ -287,7 +287,7 @@ func ReadExportPreset(path string) (ExportOptions, error) {
 	if preset.Export.Directory != "" && !filepath.IsAbs(preset.Export.Directory) {
 		preset.Export.Directory = filepath.Join(filepath.Dir(path), preset.Export.Directory)
 	}
-	return preset.Export, preset.Export.validate()
+	return preset.Export, preset.Export.Validate()
 }
 
 func readConfig(path string) ([]byte, error) {

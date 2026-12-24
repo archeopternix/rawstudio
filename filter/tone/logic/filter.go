@@ -54,6 +54,9 @@ func (Filter) Build(a api.Adjustment, frame image.Rectangle) (filters.Filter, er
 		cfg.Amount = a.Amount
 		return filters.NewHighlights(cfg)
 	case "auto_levels":
+		if a.AutoLevels != nil {
+			return filters.NewAutoLevels(*a.AutoLevels)
+		}
 		return filters.NewAutoLevels()
 	}
 	return nil, fmt.Errorf("unknown Tone operation %q", a.Type)

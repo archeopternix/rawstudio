@@ -30,6 +30,9 @@ func (Filter) Build(a api.Adjustment, frame image.Rectangle) (filters.Filter, er
 		}
 		return filters.Grain(a.Amount), nil
 	case "film_fade":
+		if a.FilmFade != nil {
+			return filters.NewFilmFade(*a.FilmFade)
+		}
 		return filters.NewFilmFade()
 	case "vignette":
 		cfg := filters.DefaultVignetteConfig()

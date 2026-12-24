@@ -51,6 +51,18 @@ func describeEdit(edit studio.Settings) string {
 	var parts []string
 	for _, a := range edit.Filters {
 		label := strings.ReplaceAll(a.Type, "_", " ")
+		if c := a.WhiteBalance; c != nil {
+			label = fmt.Sprintf("RGB gains %.4f, blend %.1f%%", c.Gains, 100*c.Blend)
+		}
+		if c := a.FilmFade; c != nil {
+			label = fmt.Sprintf("Black %.4f, white %.4f, blend %.1f%%", c.Black, c.White, 100*c.Blend)
+		}
+		if c := a.ColorCast; c != nil {
+			label = fmt.Sprintf("RGB offsets %+.4f, blend %.1f%%", c.Offsets, 100*c.Blend)
+		}
+		if c := a.AutoLevels; c != nil {
+			label = fmt.Sprintf("Black %.4f, white %.4f, blend %.1f%%", c.Black, c.White, 100*c.Blend)
+		}
 		if a.Balance != nil {
 			label = fmt.Sprintf("%d K, tint %+d", a.Balance.Kelvin, a.Balance.Tint)
 		}

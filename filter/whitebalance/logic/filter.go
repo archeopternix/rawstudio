@@ -19,6 +19,9 @@ func (Filter) Parameters() []api.Parameter {
 func (Filter) Build(a api.Adjustment, frame image.Rectangle) (filters.Filter, error) {
 	switch a.Type {
 	case "white_balance":
+		if a.WhiteBalance != nil {
+			return filters.NewWhiteBalance(*a.WhiteBalance)
+		}
 		if a.Balance == nil {
 			return filters.NewWhiteBalance()
 		}

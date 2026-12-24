@@ -51,6 +51,7 @@ type shell struct {
 	history                     editHistory
 	canUndo, canRedo            yui.Value[bool]
 	export                      *exportForm
+	exportPrefs                 *exportPreferences
 	busy                        bool
 	refreshHistory              func()
 	revision                    uint64
@@ -270,6 +271,9 @@ func (s *shell) actions() yui.Component {
 				b.Disabled(true)
 			}
 			items = append(items, yui.Box(yui.BoxStyle{Width: theme.Action, Height: theme.Action, Align: yui.Stretch}, yui.Tooltip(b, name, yui.TooltipOptions{})))
+			if name == "Reload" {
+				items = append(items, yui.Button("Auto").Secondary().EnabledWhen(s.loaded).OnClick(s.autoRestore))
+			}
 		}
 	}
 	return bar(append(items, yui.Expanded(yui.Box(yui.BoxStyle{})), yui.Button("Preset").Icon(symbol("Down")).Disabled(true).Style(yui.ButtonStyle{IconSize: 14, Gap: 4, Height: theme.Action}),

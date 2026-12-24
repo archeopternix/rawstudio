@@ -70,6 +70,13 @@ func (s *shell) calculate(label string, run func(context.Context) func()) {
 			s.busy = true
 			overlay = newProcessingOverlay(label)
 			overlay.cancelExport = s.cancelExport
+			if label == autoActivity {
+				overlay.cancelExport = func() {
+					s.invalidate()
+					s.message.Set("Auto cancelled")
+					s.checkResize()
+				}
+			}
 			overlay.started = time.Now()
 			s.app.Context().OverlayManager().PushOverlay(overlay, nil)
 		})

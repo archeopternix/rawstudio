@@ -33,7 +33,8 @@ func DefaultExportOptions() ExportOptions {
 	return ExportOptions{JPEG: true, Quality: 93}
 }
 
-func (options ExportOptions) validate() error {
+// Validate checks encoding and filename settings independently of the destination.
+func (options ExportOptions) Validate() error {
 	if options.JPEG && (options.Quality < 1 || options.Quality > 100) {
 		return errors.New("JPEG quality must be between 1 and 100")
 	}
@@ -50,7 +51,7 @@ func (options ExportOptions) target(source string) (string, error) {
 	if source == "" {
 		return "", errors.New("select a source to export")
 	}
-	if err := options.validate(); err != nil {
+	if err := options.Validate(); err != nil {
 		return "", err
 	}
 	source, err := filepath.Abs(source)

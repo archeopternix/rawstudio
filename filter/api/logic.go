@@ -40,9 +40,14 @@ func (s *Sharpen) Config() filters.SharpenConfig {
 }
 
 type Adjustment struct {
-	Type    string  `json:"type"`
-	Enabled bool    `json:"enabled"`
-	Amount  float64 `json:"amount,omitempty"`
+	// Explicit restoration estimates keep project replay independent of image scale.
+	WhiteBalance *filters.WhiteBalanceConfig `json:"white_balance_config,omitempty"`
+	FilmFade     *filters.FilmFadeConfig     `json:"film_fade_config,omitempty"`
+	ColorCast    *filters.ColorCastConfig    `json:"color_cast_config,omitempty"`
+	AutoLevels   *filters.AutoLevelsConfig   `json:"auto_levels_config,omitempty"`
+	Type         string                      `json:"type"`
+	Enabled      bool                        `json:"enabled"`
+	Amount       float64                     `json:"amount,omitempty"`
 	// Nil preserves expanded quarter turns in older sidecars.
 	Autoscale *bool `json:"autoscale,omitempty"`
 	// SwapAxes keeps a quarter turn expanded before fine rotation.
@@ -65,6 +70,26 @@ type Parameter struct {
 }
 
 func (p Parameter) Valid(a Adjustment) bool {
+	if c := a.WhiteBalance; c != nil {
+		if _, err := filters.NewWhiteBalance(*c); err != nil || c.Mode != filters.Manual || a.Type != "white_balance" || a.Balance != nil {
+			return false
+		}
+	}
+	if c := a.FilmFade; c != nil {
+		if _, err := filters.NewFilmFade(*c); err != nil || c.Mode != filters.Manual || a.Type != "film_fade" {
+			return false
+		}
+	}
+	if c := a.ColorCast; c != nil {
+		if _, err := filters.NewColorCast(*c); err != nil || c.Mode != filters.Manual || a.Type != "color_cast" || a.Cast != nil {
+			return false
+		}
+	}
+	if c := a.AutoLevels; c != nil {
+		if _, err := filters.NewAutoLevels(*c); err != nil || c.Mode != filters.Manual || a.Type != "auto_levels" {
+			return false
+		}
+	}
 	if a.HSL != nil && (a.Type != "hsl" || a.HSL.Validate() != nil) {
 		return false
 	}
