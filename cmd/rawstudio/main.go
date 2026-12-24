@@ -11,6 +11,7 @@ import (
 	"os/signal"
 
 	pcd "github.com/archeopternix/go-pcddecode"
+	"github.com/archeopternix/rawstudio/gui"
 	"github.com/archeopternix/rawstudio/internal/studio"
 )
 
@@ -93,7 +94,7 @@ func run() error {
 		return enc.Encode(report)
 	}
 	if !*headless {
-		return runShell(ctx, c, rawWorkingBytes, flag.Args(), colour)
+		return gui.Run(ctx, c, rawWorkingBytes, flag.Args(), colour)
 	}
 	if flag.NArg() == 0 {
 		return errors.New("pass at least one source path with -export")

@@ -1,4 +1,4 @@
-package main
+package gui
 
 import (
 	"context"
@@ -64,7 +64,8 @@ type shell struct {
 	exporting, collapsed        bool
 }
 
-func runShell(parent context.Context, cal *studio.Calibration, memory uint64, initial []string, colour studio.PCDSettings) error {
+// Run opens the desktop and runs its event loop.
+func Run(parent context.Context, cal *studio.Calibration, memory uint64, initial []string, colour studio.PCDSettings) error {
 	app := yui.NewDesktop("GoRAW Studio", theme.WindowWidth, theme.WindowHeight, theme.MinWidth, theme.MinHeight)
 	if err := app.UseAppearance(theme.Dark()); err != nil {
 		return err
