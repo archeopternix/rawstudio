@@ -37,7 +37,11 @@ func (s *shell) decode(ctx context.Context, photo studio.Photo, calibration *stu
 		return nil, err
 	}
 	if photo.RGB == "pcd" {
-		photo.PCDSize = base.Size
+		if photo.Projection == nil {
+			photo.PCDSize = base.Size
+		} else {
+			photo.PCDSize = photo.Projection.OriginalSize()
+		}
 		photo.PCD = base.PCD.Settings
 	}
 	return canvasDocument(ctx, photo, base, area)

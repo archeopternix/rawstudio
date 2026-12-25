@@ -176,7 +176,11 @@ func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, ed
 	stage("Filtering")
 	if project != nil && base.PCD != nil {
 		project.PCD = &base.PCD.Settings
-		project.PCDSize = &base.Size
+		size := base.Size
+		if p.Projection != nil {
+			size = p.Projection.original
+		}
+		project.PCDSize = &size
 	}
 	var img image.Image
 	if progress != nil {

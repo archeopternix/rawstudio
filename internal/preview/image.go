@@ -33,6 +33,7 @@ type Image struct {
 
 var decode [65536]float32
 var encode [65536]byte
+var encode16 [65536]uint16
 
 func init() {
 	for i := range decode {
@@ -47,6 +48,7 @@ func init() {
 			srgb = 1.055*math.Pow(v, 1/2.4) - .055
 		}
 		encode[i] = byte(math.Round(255 * srgb))
+		encode16[i] = uint16(math.Round(65535 * srgb))
 	}
 }
 

@@ -27,6 +27,7 @@ type ProjectStep struct {
 // Cursor counts applied steps including any rolled-off baseline. Redo
 // entries remain in History, but never participate in the exported pixels.
 type Project struct {
+	ProjectionID    string        `json:"projection_id,omitempty"`
 	Schema          int           `json:"schema_version"`
 	Application     string        `json:"application"`
 	Source          string        `json:"source_path"`
@@ -160,6 +161,9 @@ func (p Photo) ExportProject(ctx context.Context, c *Calibration, steps []Projec
 		relative = ""
 	}
 	project := &Project{Schema: projectSchema, Application: "GoRAW Studio 2.0", Source: p.Path, Relative: filepath.ToSlash(relative), Bytes: p.Identity.Size, History: steps, Cursor: cursor, Export: o}
+	if p.Projection != nil {
+		project.ProjectionID = p.Projection.ID
+	}
 	if p.RGB == "pcd" {
 		project.PCDSize = &p.PCDSize
 		project.PCD = &p.PCD

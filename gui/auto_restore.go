@@ -7,6 +7,7 @@ import (
 
 	filters "github.com/archeopternix/go-photofilters"
 	geo "github.com/archeopternix/rawstudio/filter/geometry/logic"
+	"github.com/archeopternix/rawstudio/filter/restoration"
 	"github.com/archeopternix/rawstudio/internal/studio"
 )
 
@@ -24,7 +25,7 @@ func (s *shell) autoRestore() {
 	start := frameState{d.view.neutral, d.aligned, d.size}
 	area := d.area
 	s.runBusy(autoActivity, func(ctx context.Context) (func(), error) {
-		f, steps, msg, err := restoreFrame(ctx, start, area)
+		f, steps, msg, err := restoreFrame(ctx, start, area, d.source.Image, d.photo.Projection == nil)
 		if err != nil {
 			return nil, err
 		}
@@ -43,7 +44,7 @@ func (s *shell) autoRestore() {
 }
 
 // Prepare the entire sequence off the UI thread. Only commitFrame publishes it.
-func restoreFrame(ctx context.Context, f frameState, area image.Point) (frameState, []historyEntry, string, error) {
+func restoreFrame(ctx context.Context, f frameState, area image.Point, native image.Image, detectBorders bool) (frameState, []historyEntry, string, error) {
 	var steps []historyEntry
 	apply := func(name string, edit studio.Settings) error {
 		next, err := f.applyCanvas(ctx, edit, area)
@@ -54,30 +55,33 @@ func restoreFrame(ctx context.Context, f frameState, area image.Point) (frameSta
 		f = next
 		return nil
 	}
-	frame, err := geo.Detect(ctx, f.output)
-	if err != nil {
-		return f, nil, "", err
-	}
-	b := f.output.Bounds()
-	if !frame.Rect.Empty() && frame.Rect != b && frame.Confidence >= filters.DefaultBlackFrameConfig().MinConfidence {
-		crop := geo.Map(geo.ScanCrop(frame.Rect, b).Sub(b.Min), b.Size(), image.Rectangle{Max: f.size})
-		if !crop.Empty() && crop != (image.Rectangle{Max: f.size}) {
-			if err := apply("AutoCrop", studio.Settings{Crop: crop}); err != nil {
-				return f, nil, "", err
+	if detectBorders {
+		frame, err := geo.Detect(ctx, f.output)
+		if err != nil {
+			return f, nil, "", err
+		}
+		b := f.output.Bounds()
+		if !frame.Rect.Empty() && frame.Rect != b && frame.Confidence >= filters.DefaultBlackFrameConfig().MinConfidence {
+			crop := geo.Map(geo.ScanCrop(frame.Rect, b).Sub(b.Min), b.Size(), image.Rectangle{Max: f.size})
+			if !crop.Empty() && crop != (image.Rectangle{Max: f.size}) {
+				if err := apply("AutoCrop", studio.Settings{Crop: crop}); err != nil {
+					return f, nil, "", err
+				}
 			}
 		}
 	}
 	cfg := filters.DefaultRestorationConfig()
 	cfg.ExcludeFrame = false // The scan detector already handled borders.
-	restoration, err := filters.NewRestoration(cfg)
+	global, err := filters.NewRestoration(cfg)
 	if err != nil {
 		return f, nil, "", err
 	}
-	report, err := restoration.Estimate(ctx, f.output)
+	report, err := global.Estimate(ctx, f.output)
 	if err != nil {
 		return f, nil, "", err
 	}
 	p := report.Parameters
+	noise := restoration.Measure(ctx, native)
 	one := [3]float64{1, 1, 1}
 	for _, step := range []struct {
 		name   string
@@ -87,13 +91,30 @@ func restoreFrame(ctx context.Context, f frameState, area image.Point) (frameSta
 		{"White Balance", p.WhiteBalance.Blend > 0 && p.WhiteBalance.Gains != one, studio.Adjustment{Type: "white_balance", WhiteBalance: &p.WhiteBalance}},
 		{"Film Fade", p.FilmFade.Blend > 0 && (p.FilmFade.Black != [3]float64{} || p.FilmFade.White != one), studio.Adjustment{Type: "film_fade", FilmFade: &p.FilmFade}},
 		{"Color Cast", p.ColorCast.Blend > 0 && (p.ColorCast.Offsets != [3]float64{} || p.ColorCast.Gains != one), studio.Adjustment{Type: "color_cast", ColorCast: &p.ColorCast}},
+		{"Residual LAB", true, studio.Adjustment{Type: "residual_lab"}},
+		{"Chroma Denoise", true, noise.Denoise()},
 		{"Auto Levels", p.Levels.Blend > 0 && (p.Levels.Black != 0 || p.Levels.White != 1), studio.Adjustment{Type: "auto_levels", AutoLevels: &p.Levels}},
 		{"Exposure", p.Exposure.EV != 0, studio.Adjustment{Type: "exposure", Amount: p.Exposure.EV}},
 		{"Gamma", p.Gamma.Gamma != 1, studio.Adjustment{Type: "gamma", Amount: p.Gamma.Gamma}},
 		{"Shadows", p.Shadows.Amount != 0, studio.Adjustment{Type: "shadows", Amount: p.Shadows.Amount}},
 		{"Highlights", p.Highlights.Amount != 0, studio.Adjustment{Type: "highlights", Amount: p.Highlights.Amount}},
+		{"Local Contrast", true, studio.Adjustment{Type: "clahe"}},
 		{"Vibrance", p.Vibrance.Amount != 0, studio.Adjustment{Type: "vibrance", Amount: p.Vibrance.Amount}},
+		{"Clarity", true, studio.Adjustment{Type: "clarity"}},
 	} {
+		switch step.a.Type {
+		case "residual_lab":
+			step.a = restoration.Residual(ctx, f.output)
+			step.active = step.a.Amount > 0
+		case "chroma_denoise":
+			step.active = step.a.Amount > 0
+		case "clahe":
+			step.a.Amount, _ = noise.Contrast(ctx, f.output)
+			step.active = step.a.Amount > 0
+		case "clarity":
+			_, step.a.Amount = noise.Contrast(ctx, f.output)
+			step.active = step.a.Amount > 0
+		}
 		if !step.active {
 			continue
 		}

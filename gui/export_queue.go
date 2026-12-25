@@ -187,7 +187,11 @@ func (s *shell) newCanvas() {
 	s.details.Set("Develop")
 	s.message.Set("Ready")
 	s.filter.Set("Tone")
-	s.route()
+	if s.exporting {
+		s.route()
+	} else {
+		s.showError("New", s.page.Replace(s.develop()))
+	}
 	s.export = nil
 }
 

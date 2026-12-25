@@ -37,6 +37,7 @@ type Identity struct {
 }
 
 type Photo struct {
+	Projection       *Projection `json:"-"`
 	Path             string
 	ProjectDirectory string
 	RawWorkingBytes  uint64
@@ -157,6 +158,18 @@ func (p Photo) DevelopBase(ctx context.Context, c *Calibration) (Base, error) {
 }
 
 func (p Photo) develop(ctx context.Context, c *Calibration, settings Settings, final, downsample bool) (developed Base, err error) {
+	base, err := p.developOriginal(ctx, c, settings, final, downsample && p.Projection == nil)
+	if err != nil || p.Projection == nil {
+		return base, err
+	}
+	base, err = p.Projection.apply(ctx, base)
+	if err == nil && downsample {
+		base.Image = DisplayImage(base.Image)
+	}
+	return base, err
+}
+
+func (p Photo) developOriginal(ctx context.Context, c *Calibration, settings Settings, final, downsample bool) (developed Base, err error) {
 	defer func() {
 		for _, warning := range developed.Warnings {
 			log.Printf("[WARN] %s: %s", p.Path, warning)

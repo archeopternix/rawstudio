@@ -57,6 +57,19 @@ Each successful **Apply** adds one step. Press **Ctrl+Z** to undo and **Ctrl+Shi
 
 History details show up to 30 characters. Hover for the complete text. **Back to original** restores the loaded image. You can still redo edits until you apply a new filter. Applying a filter from an earlier position replaces the redo branch. The panel retains the latest 500 steps individually and groups older edits into **Earlier edits**. Save editable project metadata during export to reopen this history later.
 
+### White reference for a projection series
+
+1. Photograph a white projection with the camera and projector fixed. Keep exposure and white balance constant throughout the series. Avoid clipped whites.
+2. Open that photograph, apply any rotation or straightening, then apply a crop inside the projected area.
+3. Open **Export**. Under **White reference**, illumination correction defaults to 100% and global color correction to 60%. Set color correction to 0% to retain the camera's color balance. **Preserve image brightness** keeps white balance from changing pixel luminance while allowing illumination correction to even out shading.
+4. Choose **Use for Calibration**. Studio uses the applied geometry in history order, ignores color and creative edits, then returns to **New** without writing an image.
+
+Subsequent images must have the same original dimensions and alignment. Studio replays the geometry and corrects illumination and color before editing. Auto skips border detection. **Back to original** returns to the calibrated image.
+
+The status bar shows the active calibration. **Clear** returns to New and removes it. To change the original framing, clear calibration before opening a new reference. Replacing a reference while calibration is active retains the existing geometry and rebuilds the map from the uncorrected source.
+
+Closing Studio clears the map. Editable projects store only a calibration identifier. To reopen one, recreate the same calibration first. Clear calibration to open a project saved without it.
+
 ### Desktop export
 
 Open **Export** with **Ctrl+E**. The preview and output include applied edits through the current history position. Opening Export discards temporary filter adjustments. **Back** returns to the editor and keeps export settings for this image.

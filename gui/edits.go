@@ -70,10 +70,14 @@ func (s *shell) calculate(label string, run func(context.Context) func()) {
 			s.busy = true
 			overlay = newProcessingOverlay(label)
 			overlay.cancelExport = s.cancelExport
-			if label == autoActivity {
+			if label == autoActivity || label == projectionActivity {
 				overlay.cancelExport = func() {
 					s.invalidate()
-					s.message.Set("Auto cancelled")
+					if label == projectionActivity {
+						s.message.Set("Calibration cancelled")
+					} else {
+						s.message.Set("Auto cancelled")
+					}
 					s.checkResize()
 				}
 			}

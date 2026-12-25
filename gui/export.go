@@ -13,6 +13,7 @@ import (
 	"time"
 
 	yui "github.com/archeopternix/goyui"
+	"github.com/archeopternix/rawstudio/internal/preview"
 	"github.com/archeopternix/rawstudio/internal/studio"
 	"github.com/archeopternix/rawstudio/internal/ui/theme"
 )
@@ -25,6 +26,8 @@ type exportPreferences struct {
 }
 
 type exportForm struct {
+	illumination, colorCorrection               yui.Value[float32]
+	preserveBrightness                          yui.Value[bool]
 	job                                         *exportJob
 	folder, suffix, edge, summary, path, notice yui.Value[string]
 	codec                                       yui.Value[int]
@@ -64,7 +67,9 @@ func (s *shell) newExportForm() *exportForm {
 	if defaults.MaxEdge > 0 {
 		edge = defaults.MaxEdge
 	}
+	correction := preview.DefaultCorrection()
 	f := &exportForm{
+		illumination: yui.NewValue(100 * correction.Illumination), colorCorrection: yui.NewValue(100 * correction.Color), preserveBrightness: yui.NewValue(correction.PreserveBrightness),
 		folder: yui.NewValue(folder), suffix: yui.NewValue(defaults.Suffix), edge: yui.NewValue(strconv.Itoa(edge)),
 		codec: yui.NewValue(codec), quality: yui.NewValue(float32(max(1, defaults.Quality))), resize: yui.NewValue(defaults.MaxEdge > 0), metadata: yui.NewValue(!defaults.Private),
 		valid: yui.NewValue(false), summary: yui.NewValue(""), path: yui.NewValue(""), notice: yui.NewValue(""),
@@ -232,6 +237,16 @@ func (s *shell) exportControls(f *exportForm) yui.Component {
 	}
 	s.queueControls = yui.NewRegion(s.exportActions())
 	items = append(items, s.queueControls)
+	items = append(items, yui.Separator(), yui.Text("White reference").Bold(),
+		yui.Text("Reuse applied rotation and crop for this session.").Size(12).Helper())
+	for _, control := range []struct {
+		name  string
+		value yui.Value[float32]
+	}{{"Illumination correction", f.illumination}, {"Color correction", f.colorCorrection}} {
+		items = append(items, yui.TextFunc(func() string { return fmt.Sprintf("%s   %.0f%%", control.name, control.value.Get()) }, yui.Observe(control.value)), yui.Slider(control.name, 0, 100, 1, control.value, func(float32) {}))
+	}
+	items = append(items, yui.Checkbox("Preserve image brightness", f.preserveBrightness),
+		yui.Button("Use for Calibration").OnClick(s.useProjection))
 	return yui.Box(yui.BoxStyle{Gap: 12, Align: yui.Stretch}, items...)
 }
 

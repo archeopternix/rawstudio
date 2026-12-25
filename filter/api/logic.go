@@ -40,6 +40,10 @@ func (s *Sharpen) Config() filters.SharpenConfig {
 }
 
 type Adjustment struct {
+	// Residual neutral a*, b* at L* 25, 50 and 75.
+	LAB        *[3][2]float64 `json:"residual_lab,omitempty"`
+	RangeSigma float64        `json:"range_sigma,omitempty"`
+	Radius     int            `json:"chroma_radius,omitempty"`
 	// Explicit restoration estimates keep project replay independent of image scale.
 	WhiteBalance *filters.WhiteBalanceConfig `json:"white_balance_config,omitempty"`
 	FilmFade     *filters.FilmFadeConfig     `json:"film_fade_config,omitempty"`
@@ -70,6 +74,23 @@ type Parameter struct {
 }
 
 func (p Parameter) Valid(a Adjustment) bool {
+	if (a.Type == "residual_lab") != (a.LAB != nil) {
+		return false
+	}
+	if a.LAB != nil {
+		for _, v := range a.LAB {
+			if !(v[0] >= -8 && v[0] <= 8 && v[1] >= -12 && v[1] <= 12) {
+				return false
+			}
+		}
+	}
+	if a.Type == "chroma_denoise" {
+		if a.Radius < 1 || a.Radius > 5 || !(a.RangeSigma > 0 && a.RangeSigma <= 1) {
+			return false
+		}
+	} else if a.Radius != 0 || a.RangeSigma != 0 {
+		return false
+	}
 	if c := a.WhiteBalance; c != nil {
 		if _, err := filters.NewWhiteBalance(*c); err != nil || c.Mode != filters.Manual || a.Type != "white_balance" || a.Balance != nil {
 			return false

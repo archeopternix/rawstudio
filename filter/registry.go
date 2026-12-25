@@ -11,6 +11,7 @@ import (
 	geometry "github.com/archeopternix/rawstudio/filter/geometry/logic"
 	hsl "github.com/archeopternix/rawstudio/filter/hsl/logic"
 	noise "github.com/archeopternix/rawstudio/filter/noise/logic"
+	"github.com/archeopternix/rawstudio/filter/restoration"
 	sharpening "github.com/archeopternix/rawstudio/filter/sharpening/logic"
 	tone "github.com/archeopternix/rawstudio/filter/tone/logic"
 	tonecurve "github.com/archeopternix/rawstudio/filter/tonecurve/logic"
@@ -25,7 +26,7 @@ type Operation struct {
 var operations = map[string]Operation{}
 
 func init() {
-	for _, l := range []api.Logic{whitebalance.Filter{}, exposure.Filter{}, tone.Filter{}, tonecurve.Filter{}, color.Filter{}, clarity.Filter{}, hsl.Filter{}, sharpening.Filter{}, noise.Filter{}, effects.Filter{}, geometry.CropFilter{}, geometry.RotationFilter{}, calibration.Filter{}} {
+	for _, l := range []api.Logic{whitebalance.Filter{}, exposure.Filter{}, tone.Filter{}, tonecurve.Filter{}, color.Filter{}, clarity.Filter{}, hsl.Filter{}, sharpening.Filter{}, noise.Filter{}, effects.Filter{}, geometry.CropFilter{}, geometry.RotationFilter{}, calibration.Filter{}, restoration.Filter{}} {
 		for _, p := range l.Parameters() {
 			if _, ok := operations[p.Default.Type]; ok {
 				panic("duplicate filter " + p.Default.Type)

@@ -16,6 +16,7 @@ import (
 )
 
 type shell struct {
+	projection                           *studio.Projection
 	pickingBalance                       bool
 	pcd                                  studio.PCDSettings
 	exports                              exportQueue
@@ -168,7 +169,12 @@ func bar(children ...yui.Component) yui.Component {
 }
 
 func (s *shell) status() yui.Component {
+	var calibration yui.Component = yui.Box(yui.BoxStyle{})
+	if s.projection != nil {
+		calibration = yui.Text(s.projection.Label() + "   × Clear").Size(11).OnActivate(s.clearProjection)
+	}
 	return yui.Box(yui.BoxStyle{Height: theme.Status, PaddingX: 16, PaddingY: 4, Horizontal: true, Gap: 16},
+		calibration,
 		yui.Expanded(yui.TextFunc(s.details.Get, yui.Observe(s.details)).Size(11).Helper().OnActivate(s.pcdDialog)),
 		yui.TextFunc(s.message.Get, yui.Observe(s.message)).Size(11).MiddleEllipsis(),
 		s.exportSpinner(), yui.TextFunc(s.exportStatus.Get, yui.Observe(s.exportStatus)).Size(11).MiddleEllipsis(),

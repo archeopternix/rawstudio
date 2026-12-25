@@ -130,6 +130,16 @@ func (s *shell) readDocument(ctx context.Context, req openRequest) (openedDocume
 			}
 		}
 	}
+	photo.Projection = s.projection
+	if meta != nil && meta.Project != nil && req.reprocess == nil {
+		id := meta.Project.ProjectionID
+		if id != "" && (photo.Projection == nil || photo.Projection.ID != id) {
+			return result, errors.New("recreate the matching white reference calibration before opening this project")
+		}
+		if id == "" && photo.Projection != nil {
+			return result, errors.New("clear projection calibration before opening an uncalibrated project")
+		}
+	}
 	d, err := s.decode(ctx, photo, result.calibration, req.area)
 	if err != nil {
 		return result, err
