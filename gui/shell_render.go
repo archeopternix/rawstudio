@@ -13,6 +13,7 @@ import (
 )
 
 type document struct {
+	geometry      *preview.Geometry
 	colourChanged bool
 	openPath      string
 	exportOptions *studio.ExportOptions
@@ -193,7 +194,14 @@ func (s *shell) render() {
 				r = &cached
 			}
 		}
-		back, warning, err := r.frame(ctx, d.size, settings)
+		var back *image.RGBA
+		var warning string
+		var err error
+		if g := settings.Transform(d.geometry); !draft && g != nil {
+			back, err = g.Display(ctx, canvasSize(g.Size(), d.area))
+		} else {
+			back, warning, err = r.frame(ctx, d.size, settings, draft)
+		}
 		var before, aligned *image.RGBA
 		if err == nil {
 			before = splitReference(r.neutral, back)
@@ -274,10 +282,10 @@ func previewSettings(source studio.Settings, editing bool) (studio.Settings, stu
 	return enhanced, aligned
 }
 
-func (r *resolution) frame(ctx context.Context, size image.Point, settings studio.Settings) (*image.RGBA, string, error) {
+func (r *resolution) frame(ctx context.Context, size image.Point, settings studio.Settings, draft bool) (*image.RGBA, string, error) {
 	if r.proxy != nil && len(settings.Filters) == 1 && settings.Filters[0].Type == "exposure" && settings.Crop.Empty() {
 		dst := image.NewRGBA(r.neutral.Bounds())
 		return dst, "", r.proxy.Render(ctx, dst, float32(settings.Filters[0].Amount))
 	}
-	return processPreview(ctx, studio.Base{Image: r.neutral, Size: size}, settings)
+	return processPreview(ctx, studio.Base{Image: r.neutral, Size: size, Draft: draft}, settings)
 }

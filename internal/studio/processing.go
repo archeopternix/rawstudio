@@ -8,6 +8,7 @@ import (
 	"fmt"
 	registry "github.com/archeopternix/rawstudio/filter"
 	geo "github.com/archeopternix/rawstudio/filter/geometry/logic"
+	"github.com/archeopternix/rawstudio/internal/preview"
 	"image"
 	_ "image/png"
 	"io"
@@ -139,6 +140,8 @@ func (p Photo) checkSource() error {
 func (p Photo) CheckSource() error { return p.checkSource() }
 
 type Base struct {
+	Geometry   *preview.Geometry
+	Draft      bool
 	PCD        *PCDInfo
 	Image      image.Image
 	Size       image.Point
@@ -392,6 +395,11 @@ func render(ctx context.Context, base Base, settings Settings, maxEdge int) (ima
 		filter, err := op.Build(step, frame)
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", step.Type, err)
+		}
+		if !base.Draft {
+			if rotation, ok := filter.(filters.FittedRotation); ok {
+				filter = qualityRotation{rotation}
+			}
 		}
 		if step.Type == "sharpen" && maxEdge > 0 && settings.endsWithSharpen() {
 			steps = append(steps, resizeFilter(maxEdge))

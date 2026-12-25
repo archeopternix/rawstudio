@@ -153,11 +153,15 @@ func (s *shell) apply() {
 	}
 	name := s.filter.Get()
 	reuse := s.previewed && edit.Crop.Empty() && len(geometry.Filters) == 0
+	reuseRotation:=s.previewed&&edit.Crop.Empty()&&name=="Rotation"
 	front := s.front
 	s.runBusy("Applying "+name, func(ctx context.Context) (func(), error) {
-		f := frameState{d.view.neutral, d.aligned, d.size}
+		f := frameState{d.view.neutral, d.aligned, d.size, d.geometry}
 		if reuse {
 			f.output = front
+			f.geometry = nil
+		} else if g := edit.Transform(d.geometry); g != nil && reuseRotation && front.Bounds().Size() == canvasSize(g.Size(), d.area) {
+			f = frameState{front, front, g.Size(), g}
 		} else {
 			var err error
 			f, err = f.applyCanvas(ctx, edit, d.area)

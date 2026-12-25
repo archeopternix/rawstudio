@@ -3,7 +3,6 @@ package gui
 import (
 	"context"
 
-	"github.com/archeopternix/rawstudio/internal/preview"
 	"github.com/archeopternix/rawstudio/internal/studio"
 )
 
@@ -14,8 +13,7 @@ func (s *shell) useProjection() {
 		return
 	}
 	photo, c := s.doc.photo, s.calibration
-	f := s.export
-	correction := preview.Correction{Illumination: f.illumination.Get() / 100, Color: f.colorCorrection.Get() / 100, PreserveBrightness: f.preserveBrightness.Get()}
+	source := s.doc.source
 	var geometry []studio.Settings
 	for _, edit := range s.history.active() {
 		_, spatial := previewSettings(edit, false)
@@ -24,7 +22,7 @@ func (s *shell) useProjection() {
 		}
 	}
 	s.runBusy(projectionActivity, func(ctx context.Context) (func(), error) {
-		p, err := photo.NewProjectionWithCorrection(ctx, c, geometry, correction)
+		p, err := photo.ProjectionFromBase(ctx, c, geometry, source)
 		if err != nil {
 			return nil, err
 		}

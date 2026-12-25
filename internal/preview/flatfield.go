@@ -24,7 +24,15 @@ type Correction struct {
 }
 
 func DefaultCorrection() Correction {
-	return Correction{Illumination: 1, Color: .6, PreserveBrightness: true}
+	return Correction{Illumination: 1, Color: .3, PreserveBrightness: true}
+}
+
+var projectionGamma [65536]float32
+
+func init() {
+	for i := range projectionGamma {
+		projectionGamma[i] = float32(math.Pow(float64(i)/65535, 1/1.2))
+	}
 }
 
 func luminance(r, g, b float32) float32 { return .2126*r + .7152*g + .0722*b }
@@ -44,12 +52,14 @@ func NewFlatField(ctx context.Context, src image.Image, correction Correction) (
 	if !ok {
 		return nil, errors.New("reference requires a developed RGB image")
 	}
-	for y := 0; y < b.Dy(); y++ {
+	// Stratify the samples so each grid cell contributes equally.
+	width, height := 8*grid.X, 8*grid.Y
+	for y := 0; y < height; y++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		for x := 0; x < b.Dx(); x++ {
-			c := raster.RGBA64At(x+b.Min.X, y+b.Min.Y)
+		for x := 0; x < width; x++ {
+			c := raster.RGBA64At(b.Min.X+(2*x+1)*b.Dx()/(2*width), b.Min.Y+(2*y+1)*b.Dy()/(2*height))
 			r, g, blue := c.R, c.G, c.B
 			if c.A != 65535 {
 				continue
@@ -61,7 +71,7 @@ func NewFlatField(ctx context.Context, src image.Image, correction Correction) (
 			if min(r, g, blue) < 4096 {
 				continue
 			}
-			p := &cells[(y*grid.Y/b.Dy())*grid.X+x*grid.X/b.Dx()]
+			p := &cells[(y/8)*grid.X+x/8]
 			p.r += decode[r]
 			p.g += decode[g]
 			p.b += decode[blue]
@@ -69,7 +79,7 @@ func NewFlatField(ctx context.Context, src image.Image, correction Correction) (
 			valid++
 		}
 	}
-	total := b.Dx() * b.Dy()
+	total := width * height
 	if clipped > total/5 {
 		return nil, errors.New("white reference is overexposed. Reduce exposure and try again")
 	}
@@ -127,7 +137,7 @@ func NewFlatField(ctx context.Context, src image.Image, correction Correction) (
 	return f, ctx.Err()
 }
 
-func gridPosition(pos, size, n int) (int, float32) {
+func gridPosition(pos float64, size, n int) (int, float32) {
 	u := min(float32(n-1), max(0, (float32(pos)+.5)*float32(n)/float32(size)-.5))
 	i := min(n-2, int(u))
 	return i, u - float32(i)
@@ -138,28 +148,44 @@ func (f *FlatField) Apply(ctx context.Context, src image.Image) (*image.NRGBA64,
 	if b.Size() != f.Size {
 		return nil, errors.New("reference and image geometry differ")
 	}
-	dst := image.NewNRGBA64(image.Rectangle{Max: f.Size})
-	n := f.Grid.X
-	err := rows(ctx, b.Dy(), func(y int) {
-		j, v := gridPosition(y, b.Dy(), f.Grid.Y)
-		for x := 0; x < b.Dx(); x++ {
-			i, u := gridPosition(x, b.Dx(), n)
-			cell := f.Gains[j*n+i:]
-			var p color.NRGBA64
-			if s, ok := src.(*image.NRGBA64); ok {
-				p = s.NRGBA64At(b.Min.X+x, b.Min.Y+y)
-			} else {
-				p = color.NRGBA64Model.Convert(src.At(b.Min.X+x, b.Min.Y+y)).(color.NRGBA64)
+dst:=image.NewNRGBA64(image.Rectangle{Max:b.Size()})
+err:=rows(ctx,b.Dy(),func(y int){
+for x:=0;x<b.Dx();x++{
+p:=color.NRGBA64Model.Convert(src.At(b.Min.X+x,b.Min.Y+y)).(color.NRGBA64)
+dst.SetNRGBA64(x,y,f.correct(p,float64(x),float64(y)))
+}
+})
+return dst,err
+}
+
+func(f *FlatField)correct(p color.NRGBA64,fx,fy float64)color.NRGBA64{
+n:=f.Grid.X
+if fx < -.5 || fy < -.5 || fx > float64(f.Size.X)-.5 || fy > float64(f.Size.Y)-.5 {
+				return color.NRGBA64{A:65535}
 			}
+			j, v := gridPosition(fy, f.Size.Y, f.Grid.Y)
+			i, u := gridPosition(fx, f.Size.X, n)
+			cell := f.Gains[j*n+i:]
 			if p.A != 0 {
 				top := cell[0] + u*(cell[1]-cell[0])
 				bottom := cell[n] + u*(cell[n+1]-cell[n])
 				gain := top + v*(bottom-top)
 				r, g, b := decode[p.R], decode[p.G], decode[p.B]
 				rgb := [3]float32{r * f.Balance[0], g * f.Balance[1], b * f.Balance[2]}
-				if f.PreserveBrightness {
-					if y := luminance(rgb[0], rgb[1], rgb[2]); y > 0 {
-						gain *= luminance(r, g, b) / y
+				l := luminance(rgb[0], rgb[1], rgb[2])
+				if l > 0 {
+					target := l
+					if f.PreserveBrightness {
+						target = luminance(r, g, b)
+					}
+					gain = projectionGamma[min(65535, int(target*gain*65535+.5))] / l
+					// Limit saturation expansion before a channel crosses black.
+					chroma := float32(1.1)
+					if low := min(rgb[0], rgb[1], rgb[2]); low < l/10 {
+						chroma = min(chroma, l/(l-low))
+					}
+					for i, v := range rgb {
+						rgb[i] = max(0, l+(v-l)*chroma)
 					}
 				}
 				// Compress overflowing highlights uniformly to retain their hue.
@@ -168,8 +194,5 @@ func (f *FlatField) Apply(ctx context.Context, src image.Image) (*image.NRGBA64,
 					*a = encode16[min(65535, int(rgb[c]*scale+.5))]
 				}
 			}
-			dst.SetNRGBA64(x, y, p)
-		}
-	})
-	return dst, err
+			return p
 }

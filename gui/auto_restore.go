@@ -22,7 +22,7 @@ func (s *shell) autoRestore() {
 		s.warning("Apply or discard the current adjustment before Auto")
 		return
 	}
-	start := frameState{d.view.neutral, d.aligned, d.size}
+	start := frameState{d.view.neutral, d.aligned, d.size, d.geometry}
 	area := d.area
 	s.runBusy(autoActivity, func(ctx context.Context) (func(), error) {
 		f, steps, msg, err := restoreFrame(ctx, start, area, d.source.Image, d.photo.Projection == nil)

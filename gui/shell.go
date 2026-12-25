@@ -350,7 +350,7 @@ func (s *shell) change(final bool) {
 	s.previewed = false
 	s.dragging = !final
 	s.invalidate()
-	if s.loading || s.doc == nil || (!final && s.filter.Get() == "Rotation") {
+	if s.loading || s.doc == nil {
 		return
 	}
 	s.leaveInspection()

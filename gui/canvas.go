@@ -34,7 +34,7 @@ func canvasDocument(ctx context.Context, photo studio.Photo, base studio.Base, a
 	if err = linear.Render(ctx, original, 0); err != nil {
 		return nil, err
 	}
-	return &document{photo: photo, source: base, size: size, area: area, pristine: original, aligned: original, view: resolution{linear, original}}, nil
+	return &document{photo: photo, source: base, geometry: base.StartingGeometry(), size: size, area: area, pristine: original, aligned: original, view: resolution{linear, original}}, nil
 }
 
 func (s *shell) scheduleResize() {
@@ -160,7 +160,7 @@ func (s *shell) inspect(scale float64) {
 		src := d.source.Image
 		original := image.NewRGBA(image.Rectangle{Max: src.Bounds().Size()})
 		draw.Draw(original, original.Bounds(), src, src.Bounds().Min, draw.Src)
-		f := frameState{original, original, original.Bounds().Size()}
+		f := frameState{original, original, original.Bounds().Size(), d.source.StartingGeometry()}
 		var err error
 		for _, edit := range edits {
 			if f, err = f.apply(ctx, edit); err != nil {
@@ -169,7 +169,9 @@ func (s *shell) inspect(scale float64) {
 		}
 		view := &inspection{pristine: original, before: f.output, aligned: f.aligned, front: f.output}
 		if len(active.Filters) > 0 {
-			view.front, err = process(ctx, studio.Base{Image: f.output, Size: f.size}, active)
+			var next frameState
+			next, err = f.apply(ctx, active)
+			view.front = next.output
 			if err != nil {
 				return func() { s.processingError(err) }
 			}

@@ -18,6 +18,7 @@ type historyEntry = studio.ProjectStep
 type frameState struct {
 	output, aligned *image.RGBA
 	size            image.Point
+	geometry        *preview.Geometry
 }
 type checkpoint struct {
 	index int
@@ -135,6 +136,14 @@ func (h *editHistory) remember(f frameState) {
 }
 
 func (f frameState) apply(ctx context.Context, edit studio.Settings) (frameState, error) {
+	return f.applyAt(ctx, edit, image.Point{})
+}
+func (f frameState) applyAt(ctx context.Context, edit studio.Settings, area image.Point) (frameState, error) {
+	if g := edit.Transform(f.geometry); g != nil {
+		out, err := g.Display(ctx, canvasSize(g.Size(), area))
+		return frameState{out, out, g.Size(), g}, err
+	}
+	f.geometry = nil
 	base := studio.Base{Image: f.output, Size: f.size}
 	out, err := process(ctx, base, edit)
 	if err != nil {
@@ -159,7 +168,7 @@ func (f frameState) apply(ctx context.Context, edit studio.Settings) (frameState
 
 // Spatial edits can change which canvas dimension limits the preview.
 func (f frameState) applyCanvas(ctx context.Context, edit studio.Settings, area image.Point) (frameState, error) {
-	next, err := f.apply(ctx, edit)
+	next, err := f.applyAt(ctx, edit, area)
 	if err != nil || next.size == f.size {
 		return next, err
 	}
@@ -182,7 +191,7 @@ func (f frameState) applyCanvas(ctx context.Context, edit studio.Settings, area 
 }
 
 func (h *editHistory) restore(ctx context.Context, d *document, target int) (frameState, error) {
-	f := frameState{d.pristine, d.pristine, d.source.Image.Bounds().Size()}
+	f := frameState{d.pristine, d.pristine, d.source.Image.Bounds().Size(), d.source.StartingGeometry()}
 	if target < 0 {
 		return f, nil
 	}
@@ -218,6 +227,7 @@ func (f frameState) prepare(ctx context.Context) (func(*document), error) {
 		d.draft = resolution{}
 		d.view = resolution{neutral: f.output, proxy: linear}
 		d.aligned, d.size = f.aligned, f.size
+		d.geometry = f.geometry
 	}, nil
 }
 

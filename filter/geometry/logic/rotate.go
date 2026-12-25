@@ -26,6 +26,8 @@ func fitted(a api.Adjustment) filters.FittedRotation {
 
 func RotationSize(size image.Point, a api.Adjustment) image.Point { return fitted(a).OutputSize(size) }
 
+func Rotation(a api.Adjustment) filters.FittedRotation { return fitted(a) }
+
 func rotation(a api.Adjustment) (filters.Filter, error) {
 	if a.Amount == 0 {
 		return nil, nil

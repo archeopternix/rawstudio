@@ -134,12 +134,22 @@ func Replay(ctx context.Context, base Base, edits []Settings) (image.Image, erro
 	return replay(ctx, base, edits, nil, 0)
 }
 func replay(ctx context.Context, base Base, edits []Settings, progress func(string, float64), maxEdge int) (image.Image, error) {
-	for i, edit := range edits {
+	for i := 0; i < len(edits); i++ {
+		edit := edits[i]
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		if progress != nil {
 			progress(fmt.Sprintf("Applying edit %d of %d", i+1, len(edits)), .2+.4*float64(i)/float64(len(edits)))
+		}
+		if g, n := geometryRun(base.StartingGeometry(), edits[i:]); n > 1 || n == 1 && base.Geometry != nil {
+			out, err := g.Render(ctx)
+			if err != nil {
+				return nil, err
+			}
+			base = Base{Image: out, Size: g.Size()}
+			i += n - 1
+			continue
 		}
 		// Earlier sharpening is part of the recorded history. Only a final
 		// sharpen should work at the requested output resolution.
@@ -169,7 +179,13 @@ func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, ed
 	if progress != nil {
 		progress("Developing", .02)
 	}
-	base, err := p.Develop(ctx, c, settings, true)
+	base, err := p.developOriginal(ctx, c, settings, true, false)
+	if err == nil && p.Projection != nil {
+		var used int
+		base, used, err = p.Projection.applyEdits(ctx, base, edits)
+		edits = edits[used:]
+		base.Geometry = nil
+	}
 	if err != nil {
 		return "", err
 	}

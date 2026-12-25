@@ -61,8 +61,7 @@ History details show up to 30 characters. Hover for the complete text. **Back to
 
 1. Photograph a white projection with the camera and projector fixed. Keep exposure and white balance constant throughout the series. Avoid clipped whites.
 2. Open that photograph, apply any rotation or straightening, then apply a crop inside the projected area.
-3. Open **Export**. Under **White reference**, illumination correction defaults to 100% and global color correction to 60%. Set color correction to 0% to retain the camera's color balance. **Preserve image brightness** keeps white balance from changing pixel luminance while allowing illumination correction to even out shading.
-4. Choose **Use for Calibration**. Studio uses the applied geometry in history order, ignores color and creative edits, then returns to **New** without writing an image.
+3. Choose **Export → Use for Calibration**. Studio uses the applied geometry in history order, ignores color and creative edits, then returns to **New** without writing an image. Calibration automatically corrects illumination, partially neutralizes the projector color cast and lifts midtones. Adjust individual photos in the editor.
 
 Subsequent images must have the same original dimensions and alignment. Studio replays the geometry and corrects illumination and color before editing. Auto skips border detection. **Back to original** returns to the calibrated image.
 
