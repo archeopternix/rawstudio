@@ -199,7 +199,18 @@ func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, ed
 		project.PCDSize = &size
 	}
 	var img image.Image
+	var opaque bool
 	if progress != nil {
+		// Only PNG sources can carry alpha. If geometry may change it,
+		// check the final raster instead of scanning the source too.
+		checkFinal := false
+		if !options.JPEG {
+			checkFinal = p.Projection != nil || options.MaxEdge > 0 || !preservesOpacity(edits)
+			if !checkFinal {
+				opaque = p.RGB != "png" || imageOpaque(base.Image)
+				checkFinal = !opaque && len(edits) > 0
+			}
+		}
 		img, err = replay(ctx, base, edits, progress, options.MaxEdge)
 		if err != nil {
 			return "", err
@@ -207,6 +218,9 @@ func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, ed
 		if options.MaxEdge > 0 && max(img.Bounds().Dx(), img.Bounds().Dy()) > options.MaxEdge {
 			progress("Resizing", .6)
 			img, err = resizeExport(ctx, img, options.MaxEdge)
+		}
+		if err == nil && checkFinal {
+			opaque = imageOpaque(img)
 		}
 	} else {
 		img, _, err = render(ctx, base, settings, options.MaxEdge)
@@ -275,7 +289,7 @@ func (p Photo) export(ctx context.Context, c *Calibration, settings Settings, ed
 	}
 	err = writeAtomic(ctx, path, false, func(w io.Writer) error {
 		if progress != nil {
-			return encodeWithProgress(ctx, img, progress, func(src image.Image) error { return encodeExport(w, src, options) })
+			return encodeWithProgress(ctx, img, opaque, progress, func(src image.Image) error { return encodeExport(w, src, options) })
 		}
 		return encodeExport(w, img, options)
 	})

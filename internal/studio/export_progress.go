@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 
+	"github.com/archeopternix/rawstudio/filter"
 	"golang.org/x/image/draw"
 )
 
@@ -25,6 +26,7 @@ func resizeExport(ctx context.Context, src image.Image, edge int) (image.Image, 
 
 type encodingImage struct {
 	image.Image
+	opaque   bool
 	ctx      context.Context
 	bounds   image.Rectangle
 	progress func(string, float64)
@@ -33,7 +35,28 @@ type encodingImage struct {
 
 // Force 16-bit PNG even when the source JPEG or PNG was 8-bit.
 func (i *encodingImage) ColorModel() color.Model { return color.NRGBA64Model }
-func (i *encodingImage) Opaque() bool            { return false }
+func (i *encodingImage) Opaque() bool            { return i.opaque }
+
+func imageOpaque(img image.Image) bool {
+	m, ok := img.(interface{ Opaque() bool })
+	return ok && m.Opaque()
+}
+
+// Crops and color adjustments preserve full opacity. Spatial filters may
+// resample pixels, so check their output instead.
+func preservesOpacity(edits []Settings) bool {
+	for _, edit := range edits {
+		for _, step := range edit.Filters {
+			if !step.Enabled {
+				continue
+			}
+			if op, ok := filter.Lookup(step.Type); !ok || op.Spatial {
+				return false
+			}
+		}
+	}
+	return true
+}
 
 // The standard JPEG encoder keeps fetching pixels after a failed write.
 // At cannot return an error. Unwind only this synchronous encode call,
@@ -54,7 +77,7 @@ func (i *encodingImage) At(x, y int) color.Color {
 	return i.Image.At(x, y)
 }
 
-func encodeWithProgress(ctx context.Context, img image.Image, progress func(string, float64), encode func(image.Image) error) (err error) {
+func encodeWithProgress(ctx context.Context, img image.Image, opaque bool, progress func(string, float64), encode func(image.Image) error) (err error) {
 	defer func() {
 		if v := recover(); v != nil {
 			if _, ok := v.(encodingCancelled); !ok {
@@ -63,5 +86,5 @@ func encodeWithProgress(ctx context.Context, img image.Image, progress func(stri
 			err = ctx.Err()
 		}
 	}()
-	return encode(&encodingImage{Image: img, bounds: img.Bounds(), ctx: ctx, progress: progress})
+	return encode(&encodingImage{Image: img, opaque: opaque, bounds: img.Bounds(), ctx: ctx, progress: progress})
 }

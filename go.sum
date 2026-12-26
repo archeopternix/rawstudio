@@ -12,6 +12,8 @@ github.com/archeopternix/go-rawdecode v0.0.0-20261223174855-8a9ae1c78321 h1:HV+x
 github.com/archeopternix/go-rawdecode v0.0.0-20261223174855-8a9ae1c78321/go.mod h1:rbZkiK6T1yxmM2C/NJMBgWN/qNRIW8ps6Yej1gqP5rI=
 github.com/archeopternix/go-rawdevelop v0.0.0-20261214220646-ab341d1905f9 h1:n94Xefla9sY+Cs95bnz/rDXvM9/zxwhBC5ZtsUbwhpM=
 github.com/archeopternix/go-rawdevelop v0.0.0-20261214220646-ab341d1905f9/go.mod h1:dBx0M1CoqsyPfM5+JTgWdfUzFGL4dqkB11LwlKDrbKc=
+github.com/archeopternix/go-rawdevelop v0.0.1 h1:F3TfehX9wXOALvgCcW/uE7/MwcN520070HxJ38PDJAQ=
+github.com/archeopternix/go-rawdevelop v0.0.1/go.mod h1:dBx0M1CoqsyPfM5+JTgWdfUzFGL4dqkB11LwlKDrbKc=
 github.com/archeopternix/goyui v0.1.2-0.20261220204340-1e1892808de9 h1:+aaLWcD+dR0zGUHgxz7adY6S/MLNCJHvbdyKSJuC+2k=
 github.com/archeopternix/goyui v0.1.2-0.20261220204340-1e1892808de9/go.mod h1:M2l50GPsv4uTHUtMar8N7edtG9I/PKuUZSpwaMqXvgI=
 github.com/coregx/signals v0.1.1 h1:YFDK5z35q2aSaJrVUEfuG31O5SpHqKyhadBnpUJrUko=
