@@ -89,7 +89,6 @@ func (s *shell) checkResize() {
 				s.processingError(err)
 				return
 			}
-			next.openPath, next.exportOptions = d.openPath, d.exportOptions
 			s.doc = next
 			s.previewed = false
 			s.history.cache = h.cache
@@ -163,14 +162,14 @@ func (s *shell) inspect(scale float64) {
 		f := frameState{original, original, original.Bounds().Size(), d.source.StartingGeometry()}
 		var err error
 		for _, edit := range edits {
-			if f, err = f.apply(ctx, edit); err != nil {
+			if f, err = f.applyAt(ctx, edit, image.Point{}); err != nil {
 				return func() { s.processingError(err) }
 			}
 		}
 		view := &inspection{pristine: original, before: f.output, aligned: f.aligned, front: f.output}
 		if len(active.Filters) > 0 {
 			var next frameState
-			next, err = f.apply(ctx, active)
+			next, err = f.applyAt(ctx, active, image.Point{})
 			view.front = next.output
 			if err != nil {
 				return func() { s.processingError(err) }

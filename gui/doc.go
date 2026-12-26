@@ -2,10 +2,9 @@
 //
 // # Desktop workflow
 //
-// Open one image or its editable .metadata.json with Ctrl+O, drag and drop,
-// or a command-line path.
+// Open an image with Ctrl+O, drag and drop, or a startup path.
 // Apply commits the active filter to in-memory history. Desktop export replays
-// that history on the full-resolution image. Headless export uses saved settings.
+// that history on the full-resolution image.
 //
 // # Desktop architecture
 //
@@ -30,8 +29,4 @@
 // Exports run one at a time on a separate queue. Each captures the applied
 // history and output options at submission. Back resumes editing and New
 // clears the canvas. Escape cancels only the active export on either page.
-//
-// Editable metadata retains the complete log and its cursor. Opening it
-// validates the source and settings and replays the active prefix before
-// replacing the current document. The original image remains external.
 package gui

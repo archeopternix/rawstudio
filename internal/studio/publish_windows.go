@@ -2,7 +2,7 @@ package studio
 
 import "golang.org/x/sys/windows"
 
-func publish(from, to string, replace bool) error {
+func publish(from, to string) error {
 	source, err := windows.UTF16PtrFromString(from)
 	if err != nil {
 		return err
@@ -12,8 +12,5 @@ func publish(from, to string, replace bool) error {
 		return err
 	}
 	flags := uint32(windows.MOVEFILE_WRITE_THROUGH)
-	if replace {
-		flags |= windows.MOVEFILE_REPLACE_EXISTING
-	}
 	return windows.MoveFileEx(source, target, flags)
 }

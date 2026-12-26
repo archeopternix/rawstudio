@@ -139,7 +139,7 @@ func editedSize(size image.Point, edit studio.Settings) image.Point {
 		if a.Type != "rotate" || !a.Enabled {
 			continue
 		}
-		size = geo.RotationSize(size, a)
+		size = geo.Rotation(a).OutputSize(size)
 	}
 	return size
 }

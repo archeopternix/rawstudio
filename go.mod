@@ -8,7 +8,6 @@ require (
 	github.com/archeopternix/go-rawdecode v0.0.0-20261223174855-8a9ae1c78321
 	github.com/archeopternix/go-rawdevelop v0.0.1
 	github.com/archeopternix/goyui v0.1.2-0.20261220204340-1e1892808de9
-	github.com/goccy/go-yaml v1.19.2
 	github.com/gogpu/ui v0.1.58
 	golang.org/x/image v0.45.0
 	golang.org/x/sys v0.47.0

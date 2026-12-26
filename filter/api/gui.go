@@ -2,7 +2,7 @@ package api
 
 import "image"
 
-// GUI and Overlay use a generic component so headless processing needs no toolkit.
+// GUI and Overlay use a generic component so the processing code stays independent of the toolkit.
 type GUI[C any] interface{ Panel(Editor) C }
 type Overlay[C, V any] interface {
 	Canvas(Editor, image.Image, V, func(image.Rectangle)) C

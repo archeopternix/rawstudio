@@ -2,13 +2,13 @@ package studio
 
 import (
 	"bytes"
+	filters "github.com/archeopternix/go-photofilters"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/archeopternix/rawstudio/filter/api"
 )
@@ -67,7 +67,7 @@ func TestSharpenControls(t *testing.T) {
 	}
 }
 
-func TestSharpenExportAndPersistence(t *testing.T) {
+func TestSharpenExport(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "edge.png")
@@ -84,50 +84,31 @@ func TestSharpenExportAndPersistence(t *testing.T) {
 	}
 	c := api.Sharpen{Manual: true, Amount: .45, Radius: 1.2, Threshold: .03, HaloLimit: .03, MinConfidence: .8}
 	edit := sharpenEdit(&c)
-	if err := p.Save(ctx, nil, edit); err != nil {
-		t.Fatal(err)
-	}
-	saved, err := p.Sidecar(nil)
-	if err != nil || *saved.Filters[0].Sharpen != c {
-		t.Fatal(err, saved)
-	}
-	opts := ExportOptions{Directory: dir, Suffix: "_cli", MaxEdge: 48}
-	cli, err := p.Export(ctx, nil, saved, opts, func(string) {})
+	output, err := p.ExportHistory(ctx, nil, []Settings{edit}, ExportOptions{Directory: dir, Suffix: "_desktop", MaxEdge: 48}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts.Suffix = "_desktop"
-	desktop, err := p.ExportProject(ctx, nil, []ProjectStep{{Name: "Sharpen", Time: time.Now(), Edit: edit}}, 1, opts, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	meta, err := ReadProject(desktop + ".metadata.json")
-	if err != nil || *meta.Project.History[0].Edit.Filters[0].Sharpen != c {
-		t.Fatal(err, meta)
-	}
-	resized := scale(sharpenEdge(), 48)
+	resized := filters.Scale(sharpenEdge(), 48)
 	expected, _, err := Render(ctx, Base{Image: resized, Size: resized.Bounds().Size()}, edit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, output := range []string{cli, desktop} {
-		f, err := os.Open(output)
-		if err != nil {
-			t.Fatal(err)
-		}
-		actual, err := png.Decode(f)
-		f.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if actual.Bounds() != resized.Bounds() {
-			t.Fatal(actual.Bounds())
-		}
-		for y := range 32 {
-			for x := range 48 {
-				if color.NRGBA64Model.Convert(actual.At(x, y)) != expected.At(x, y) {
-					t.Fatalf("%s mismatch at %d,%d", output, x, y)
-				}
+	f, err := os.Open(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actual, err := png.Decode(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if actual.Bounds() != resized.Bounds() {
+		t.Fatal(actual.Bounds())
+	}
+	for y := range 32 {
+		for x := range 48 {
+			if color.NRGBA64Model.Convert(actual.At(x, y)) != expected.At(x, y) {
+				t.Fatalf("%s mismatch at %d,%d", output, x, y)
 			}
 		}
 	}
@@ -146,7 +127,7 @@ func TestSharpenLocalPhotos(t *testing.T) {
 				t.Fatal(err)
 			}
 			base, err := p.DevelopBase(ctx, p.DefaultCalibration())
-			if err != nil || base.Embedded {
+			if err != nil {
 				t.Fatal("develop", err)
 			}
 			for _, manual := range []bool{false, true} {

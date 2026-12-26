@@ -2,6 +2,7 @@ package logic
 
 import (
 	"context"
+	filters "github.com/archeopternix/go-photofilters"
 	"image"
 	"image/color"
 	"image/draw"
@@ -23,7 +24,7 @@ func TestScannedJPEG(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := Detect(context.Background(), im)
+	r, err := filters.DetectScanFrame(context.Background(), im)
 	if err != nil || r.Rect != image.Rect(6, 12, 496, 749) {
 		t.Fatal(r, err)
 	}
@@ -43,7 +44,7 @@ func TestNoisyRightBand(t *testing.T) {
 			src.Set(x, y, color.Gray{Y: level})
 		}
 	}
-	got, err := Detect(context.Background(), src)
+	got, err := filters.DetectScanFrame(context.Background(), src)
 	if err != nil || got.Rect != inner {
 		t.Fatal(got, err)
 	}

@@ -12,9 +12,13 @@ import (
 	"github.com/archeopternix/rawstudio/internal/studio"
 )
 
-const historyLimit = studio.HistoryLimit
+const historyLimit = 500
 
-type historyEntry = studio.ProjectStep
+type historyEntry struct {
+	Name string
+	Time time.Time
+	Edit studio.Settings
+}
 type frameState struct {
 	output, aligned *image.RGBA
 	size            image.Point
@@ -135,9 +139,6 @@ func (h *editHistory) remember(f frameState) {
 	h.cache = next
 }
 
-func (f frameState) apply(ctx context.Context, edit studio.Settings) (frameState, error) {
-	return f.applyAt(ctx, edit, image.Point{})
-}
 func (f frameState) applyAt(ctx context.Context, edit studio.Settings, area image.Point) (frameState, error) {
 	if g := edit.Transform(f.geometry); g != nil {
 		out, err := g.Display(ctx, canvasSize(g.Size(), area))
@@ -309,23 +310,4 @@ func (s *shell) historyRows() []yui.Component {
 		row(0, "Original", "")
 	}
 	return rows
-}
-
-func (h *editHistory) snapshot() ([]studio.ProjectStep, int) {
-	steps := make([]studio.ProjectStep, 0, len(h.baseline)+len(h.entries))
-	steps = append(steps, h.baseline...)
-	steps = append(steps, h.entries...)
-	cursor := len(h.baseline) + h.cursor
-	if h.cursor < 0 {
-		cursor = 0
-	}
-	return steps, cursor
-}
-func historyFromProject(p *studio.Project) editHistory {
-	cut := max(0, len(p.History)-historyLimit)
-	cursor := p.Cursor - cut
-	if cursor < 0 {
-		cursor = -1
-	}
-	return editHistory{baseline: p.History[:cut:cut], entries: p.History[cut:], cursor: cursor}
 }

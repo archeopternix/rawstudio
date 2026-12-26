@@ -9,10 +9,9 @@ import (
 	"golang.org/x/image/draw"
 )
 
-func resizeExport(ctx context.Context, src image.Image, edge int) (image.Image, error) {
+func resizeExport(ctx context.Context, src image.Image, size image.Point) (image.Image, error) {
 	b := src.Bounds()
-	longest := max(b.Dx(), b.Dy())
-	dst := image.NewNRGBA64(image.Rect(0, 0, max(1, b.Dx()*edge/longest), max(1, b.Dy()*edge/longest)))
+	dst := image.NewNRGBA64(image.Rectangle{Max: size})
 	// Keep the transform identical across stripes, checking cancellation between them.
 	for y := 0; y < dst.Rect.Dy(); y += 32 {
 		if err := ctx.Err(); err != nil {

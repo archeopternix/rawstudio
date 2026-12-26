@@ -11,7 +11,7 @@ import (
 
 // Decode the saved editor flags once for rendering and size prediction.
 // Legacy exact turns expand unless an explicit autoscale setting is stored.
-func fitted(a api.Adjustment) filters.FittedRotation {
+func Rotation(a api.Adjustment) filters.FittedRotation {
 	var turns int
 	if a.SwapAxes && a.Amount != 0 {
 		turns = int(math.Copysign(1, a.Amount))
@@ -24,15 +24,11 @@ func fitted(a api.Adjustment) filters.FittedRotation {
 	return filters.FittedRotation{QuarterTurns: turns, AngleDegrees: a.Amount, KeepCanvas: a.Autoscale != nil && !*a.Autoscale}
 }
 
-func RotationSize(size image.Point, a api.Adjustment) image.Point { return fitted(a).OutputSize(size) }
-
-func Rotation(a api.Adjustment) filters.FittedRotation { return fitted(a) }
-
 func rotation(a api.Adjustment) (filters.Filter, error) {
 	if a.Amount == 0 {
 		return nil, nil
 	}
-	return fitted(a), nil
+	return Rotation(a), nil
 }
 
 // AutoStraighten returns a correction for the committed proxy. Store the

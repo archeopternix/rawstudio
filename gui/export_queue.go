@@ -33,8 +33,7 @@ type exportJob struct {
 	path        string
 	photo       studio.Photo
 	calibration *studio.Calibration
-	steps       []studio.ProjectStep
-	cursor      int
+	edits       []studio.Settings
 	options     studio.ExportOptions
 }
 
@@ -73,13 +72,13 @@ func (s *shell) exportImage() {
 		f.notice.Set("Already queued")
 		return
 	}
-	steps, cursor := s.history.snapshot()
-	for i := range steps {
-		steps[i].Edit.Filters = slices.Clone(steps[i].Edit.Filters)
+	edits := s.history.active()
+	for i := range edits {
+		edits[i].Filters = slices.Clone(edits[i].Filters)
 	}
 	s.exportFolder = o.Directory
 
-	job := &exportJob{path: path, photo: s.doc.photo, calibration: s.calibration, steps: steps, cursor: cursor, options: o}
+	job := &exportJob{path: path, photo: s.doc.photo, calibration: s.calibration, edits: edits, options: o}
 	f.job = job
 	s.exports.jobs = append(s.exports.jobs, job)
 	f.notice.Set("Queued")
@@ -102,7 +101,7 @@ func (s *shell) startExport() {
 		s.showError("Export", s.queueControls.Replace(s.exportActions()))
 	}
 	q.workers.Go(func() {
-		_, err := job.photo.ExportProject(ctx, job.calibration, job.steps, job.cursor, job.options, func(_ string, value float64) {
+		_, err := job.photo.ExportHistory(ctx, job.calibration, job.edits, job.options, func(_ string, value float64) {
 			q.post(ctx, func() {
 				if s.writing() && q.jobs[0] == job {
 					s.exportProgress.Set(value)

@@ -14,12 +14,12 @@ import (
 const pcdOutput = "sRGB D65 16-bit"
 
 type PCDSettings struct {
-	Profile      pcd.Profile `json:"profile"`
-	Experimental bool        `json:"experimental_highlights"`
-	Levels       string      `json:"levels"`
-	Output       string      `json:"output"`
-	Effective    pcd.Profile `json:"effective_profile"`
-	Identity     string      `json:"profile_identity,omitempty"`
+	Profile      pcd.Profile
+	Experimental bool
+	Levels       string
+	Output       string
+	Effective    pcd.Profile
+	Identity     string
 }
 
 func (s PCDSettings) Validate() error {
@@ -75,12 +75,12 @@ func (i PCDInfo) String() string {
 	return text
 }
 
-func (p Photo) decodePCD(ctx context.Context, res pcd.Resolution) (*pcd.Result, error) {
+func (p Photo) decodePCD(ctx context.Context) (*pcd.Result, error) {
 	s := p.PCD
 	if err := s.Validate(); err != nil {
 		return nil, err
 	}
-	opts := pcd.Options{Resolution: res, BitDepth: pcd.Depth16, ColorSpace: pcd.SRGB, WhiteBalance: pcd.D65, SourceProfile: s.Profile, Transforms: p.PCDProvider}
+	opts := pcd.Options{Resolution: pcd.Auto, BitDepth: pcd.Depth16, ColorSpace: pcd.SRGB, WhiteBalance: pcd.D65, SourceProfile: s.Profile}
 	if s.Experimental {
 		opts.Highlights = pcd.HighlightExperimental
 	}

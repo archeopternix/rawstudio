@@ -22,11 +22,11 @@ func TestRW2Highlight(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b.Embedded || b.Image == nil {
+	if b.Image == nil {
 		t.Fatal("missing sensor preview")
 	}
 	t.Log(b.Image.Bounds(), b.Warnings)
-	dst, err := p.Export(ctx, c, Defaults(), ExportOptions{Directory: t.TempDir(), JPEG: true, Quality: 95, Suffix: "_test"}, func(stage string) { t.Log(stage) })
+	dst, err := p.ExportHistory(ctx, c, nil, ExportOptions{Directory: t.TempDir(), JPEG: true, Quality: 95, Suffix: "_test"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

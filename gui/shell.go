@@ -3,6 +3,7 @@ package gui
 import (
 	"context"
 	"fmt"
+	filters "github.com/archeopternix/go-photofilters"
 	"github.com/archeopternix/rawstudio/filter/api"
 	geo "github.com/archeopternix/rawstudio/filter/geometry/logic"
 	"image"
@@ -18,7 +19,6 @@ import (
 type shell struct {
 	projection                           *studio.Projection
 	pickingBalance                       bool
-	pcd                                  studio.PCDSettings
 	exports                              exportQueue
 	queueControls                        *yui.Region
 	exportStatus                         yui.Value[string]
@@ -28,7 +28,6 @@ type shell struct {
 	app                                  *yui.App
 	ctx                                  context.Context
 	calibration                          *studio.Calibration
-	rawMemory                            uint64
 	doc                                  *document
 	loading, closing, confirming, bypass bool
 	generation                           uint64
@@ -68,19 +67,18 @@ type shell struct {
 }
 
 // Run opens the desktop and runs its event loop.
-func Run(parent context.Context, cal *studio.Calibration, memory uint64, initial []string, colour studio.PCDSettings) error {
+func Run(parent context.Context, initial []string) error {
 	app := yui.NewDesktop("GoRAW Studio", theme.WindowWidth, theme.WindowHeight, theme.MinWidth, theme.MinHeight)
 	if err := app.UseAppearance(theme.Dark()); err != nil {
 		return err
 	}
 	ctx, stop := context.WithCancel(parent)
-	s := &shell{app: app, ctx: ctx, calibration: cal, rawMemory: memory, showSource: yui.NewValue(false), filter: yui.NewValue("Tone"),
+	s := &shell{app: app, ctx: ctx, showSource: yui.NewValue(false), filter: yui.NewValue("Tone"),
 		jobs: make(chan work, 1), done: make(chan struct{}), dirty: yui.NewValue(false), side: yui.NewValue(false), settings: studio.Defaults(),
 		first: yui.NewValue[image.Image](nil), second: yui.NewValue[image.Image](nil), output: yui.NewValue[image.Image](nil),
 		view: yui.NewValue(media.ViewportState{}), split: yui.NewValue(float32(.5)), comparing: yui.NewValue(true), loaded: yui.NewValue(false),
 		filename: yui.NewValue("Untitled"), details: yui.NewValue("Develop"), message: yui.NewValue("Ready")}
 	s.exportStatus = yui.NewValue("")
-	s.pcd = colour
 	s.exports.post = s.post
 	s.exportProgress = yui.NewValue(float64(0))
 	go s.worker()
@@ -95,7 +93,7 @@ func Run(parent context.Context, cal *studio.Calibration, memory uint64, initial
 		s.exports.workers.Wait()
 	}()
 	input := yui.NewValue("")
-	picker := yui.FilePicker(app, "Open image or project metadata", input)
+	picker := yui.FilePicker(app, "Open image", input)
 	s.choose = func() {
 		if !s.exporting && !s.busy {
 			s.showError("Open image", picker.Choose())
@@ -246,7 +244,7 @@ func (s *shell) actions() yui.Component {
 			case "Reload":
 				b.EnabledWhen(s.loaded).OnClick(func() {
 					if s.doc != nil {
-						s.open(s.doc.openPath)
+						s.open(s.doc.photo.Path)
 					}
 				})
 			case "Undo":
@@ -282,7 +280,7 @@ func (s *shell) actions() yui.Component {
 			}
 		}
 	}
-	return bar(append(items, yui.Expanded(yui.Box(yui.BoxStyle{})), yui.Button("Preset").Icon(symbol("Down")).Disabled(true).Style(yui.ButtonStyle{IconSize: 14, Gap: 4, Height: theme.Action}),
+	return bar(append(items, yui.Expanded(yui.Box(yui.BoxStyle{})),
 		yui.Button("Export").Primary().Style(yui.ButtonStyle{Height: 32}).OnClick(s.route))...)
 }
 
@@ -391,7 +389,7 @@ func (s *shell) detect() {
 	d := s.doc
 	pixels := d.view.neutral
 	s.calculate("Detecting borders…", func(ctx context.Context) func() {
-		result, err := geo.Detect(ctx, pixels)
+		result, err := filters.DetectScanFrame(ctx, pixels)
 		return func() {
 			if s.filter.Get() != "Crop" || s.exporting {
 				s.message.Set("")
@@ -405,7 +403,7 @@ func (s *shell) detect() {
 				s.warning("No black borders detected")
 				return
 			}
-			s.settings.Crop = geo.Map(geo.ScanCrop(result.Rect, pixels.Bounds()).Sub(pixels.Bounds().Min), pixels.Bounds().Size(), image.Rectangle{Max: d.size})
+			s.settings.Crop = geo.Map(filters.ScanCrop(result.Rect, pixels.Bounds()).Sub(pixels.Bounds().Min), pixels.Bounds().Size(), image.Rectangle{Max: d.size})
 			s.change(true)
 		}
 	})

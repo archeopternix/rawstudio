@@ -1,9 +1,6 @@
 package studio
 
 import (
-	"crypto/sha256"
-	"encoding/json"
-	"fmt"
 	"strings"
 
 	rawdevelop "github.com/archeopternix/go-rawdevelop"
@@ -39,14 +36,6 @@ func (p Photo) DefaultCalibration() *Calibration {
 			SHA256: "23ef3bd1a16e0e229500535bf3732da523891c0dfea397b4ec0d2daa57377d7a"},
 	}
 	c := &Calibration{ID: profile.ID, Provenance: profile.Source.URL, Make: makeName, Model: model, Width: s.Width, Height: s.Height, Bits: s.BitsPerSample, ISO: m.ISO, RawVersion: m.RawVersion, Compression: m.Compression, White: []float64{white, white, white, white}, profile: profile}
-	data, err := json.Marshal(struct {
-		Calibration *Calibration
-		Profile     rawdevelop.MatrixProfile
-	}{c, profile})
-	if err != nil {
-		return nil
-	}
-	c.sourceHash = fmt.Sprintf("%x", sha256.Sum256(data))
 	return c
 }
 
@@ -55,7 +44,7 @@ func (p Photo) CalibrationFor(current *Calibration) *Calibration {
 	if p.RGB != "" {
 		return current
 	}
-	if _, err := p.development(current, Defaults(), false); err == nil {
+	if _, err := p.development(current, false); err == nil {
 		return current
 	}
 	return p.DefaultCalibration()

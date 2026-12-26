@@ -19,9 +19,9 @@ import (
 
 // Keep the last valid pixel count even while resizing is off.
 type exportPreferences struct {
-	jpeg, resize, metadata bool
-	suffix                 string
-	edge                   int
+	jpeg, resize bool
+	suffix       string
+	edge         int
 }
 
 type exportForm struct {
@@ -29,7 +29,7 @@ type exportForm struct {
 	folder, suffix, edge, summary, path, notice yui.Value[string]
 	codec                                       yui.Value[int]
 	quality                                     yui.Value[float32]
-	resize, metadata, valid                     yui.Value[bool]
+	resize, valid                               yui.Value[bool]
 	body                                        *yui.Region
 	timer                                       *time.Timer
 	revision                                    uint64
@@ -42,34 +42,25 @@ func (s *shell) newExportForm() *exportForm {
 		folder = filepath.Dir(s.doc.photo.Path)
 	}
 	defaults := studio.DefaultExportOptions()
-	defaults.Private, defaults.Suffix = true, "_edited"
+	defaults.Suffix = "_edited"
 	edge := 2048
 	if p := s.exportPrefs; p != nil {
-		defaults.JPEG, defaults.Suffix, defaults.Private = p.jpeg, p.suffix, !p.metadata
+		defaults.JPEG, defaults.Suffix = p.jpeg, p.suffix
 		edge = p.edge
 		if p.resize {
 			defaults.MaxEdge = edge
-		}
-	}
-	if s.doc.exportOptions != nil {
-		defaults = *s.doc.exportOptions
-		if defaults.Quality == 0 {
-			defaults.Quality = studio.DefaultExportOptions().Quality
 		}
 	}
 	codec := 0
 	if !defaults.JPEG {
 		codec = 1
 	}
-	if defaults.MaxEdge > 0 {
-		edge = defaults.MaxEdge
-	}
 	f := &exportForm{
 		folder: yui.NewValue(folder), suffix: yui.NewValue(defaults.Suffix), edge: yui.NewValue(strconv.Itoa(edge)),
-		codec: yui.NewValue(codec), quality: yui.NewValue(float32(max(1, defaults.Quality))), resize: yui.NewValue(defaults.MaxEdge > 0), metadata: yui.NewValue(!defaults.Private),
+		codec: yui.NewValue(codec), quality: yui.NewValue(float32(defaults.Quality)), resize: yui.NewValue(defaults.MaxEdge > 0),
 		valid: yui.NewValue(false), summary: yui.NewValue(""), path: yui.NewValue(""), notice: yui.NewValue(""),
 	}
-	prefs := exportPreferences{jpeg: defaults.JPEG, suffix: defaults.Suffix, resize: defaults.MaxEdge > 0, edge: edge, metadata: !defaults.Private}
+	prefs := exportPreferences{jpeg: defaults.JPEG, suffix: defaults.Suffix, resize: defaults.MaxEdge > 0, edge: edge}
 	f.codec.SubscribeForever(func(v int) { prefs.jpeg = v == 0; s.exportPrefs = &prefs })
 	f.resize.SubscribeForever(func(v bool) { prefs.resize = v; s.exportPrefs = &prefs })
 	f.suffix.SubscribeForever(func(v string) {
@@ -88,7 +79,6 @@ func (s *shell) newExportForm() *exportForm {
 	})
 	f.folder.SubscribeForever(func(string) { s.validateExport(f) })
 	f.quality.SubscribeForever(func(float32) { s.validateExport(f) })
-	f.metadata.SubscribeForever(func(v bool) { prefs.metadata = v; s.exportPrefs = &prefs; s.validateExport(f) })
 	return f
 }
 
@@ -97,7 +87,7 @@ func hasControlCharacter(s string) bool {
 }
 
 func (f *exportForm) options() (studio.ExportOptions, error) {
-	o := studio.ExportOptions{Directory: strings.TrimSpace(f.folder.Get()), Suffix: f.suffix.Get(), JPEG: f.codec.Get() == 0, Quality: int(f.quality.Get()), Private: !f.metadata.Get()}
+	o := studio.ExportOptions{Directory: strings.TrimSpace(f.folder.Get()), Suffix: f.suffix.Get(), JPEG: f.codec.Get() == 0, Quality: int(f.quality.Get())}
 	if hasControlCharacter(o.Suffix) {
 		return o, errors.New("Invalid filename suffix")
 	}
@@ -115,8 +105,8 @@ func (f *exportForm) options() (studio.ExportOptions, error) {
 }
 
 // Probe with a unique, short-lived file. Never create directories while typing.
-func checkDestination(source string, o studio.ExportOptions) error {
-	if err := o.Preflight([]string{source})[0]; err != nil {
+func checkDestination(path string, o studio.ExportOptions) error {
+	if err := studio.CheckExportTarget(path); err != nil {
 		return err
 	}
 	dir := o.Directory
@@ -155,11 +145,7 @@ func (s *shell) validateExport(f *exportForm) {
 		f.notice.Set(err.Error())
 		return
 	}
-	size := s.doc.size
-	if long := max(size.X, size.Y); o.MaxEdge > 0 && long > o.MaxEdge {
-		size.X = max(1, size.X*o.MaxEdge/long)
-		size.Y = max(1, size.Y*o.MaxEdge/long)
-	}
+	size := o.OutputSize(s.doc.size)
 	codec := "16-bit PNG"
 	if o.JPEG {
 		codec = fmt.Sprintf("JPEG · Quality %d", o.Quality)
@@ -168,7 +154,7 @@ func (s *shell) validateExport(f *exportForm) {
 	f.path.Set(path)
 	f.notice.Set("Checking destination…")
 	f.timer = time.AfterFunc(180*time.Millisecond, func() {
-		err := checkDestination(source, o)
+		err := checkDestination(path, o)
 		s.post(s.ctx, func() {
 			if s.export != f || rev != f.revision {
 				return
@@ -221,7 +207,7 @@ func (s *shell) exportControls(f *exportForm) yui.Component {
 		}
 		picker := yui.DirectoryPicker(s.app, "Choose folder", f.folder)
 		items = append(items, yui.TextField("Destination folder").Bind(f.folder), picker.Button(),
-			yui.TextField("Filename suffix").Bind(f.suffix), yui.Checkbox("Save editable project metadata", f.metadata))
+			yui.TextField("Filename suffix").Bind(f.suffix))
 	}
 	items = append(items, yui.Separator(), text(f.summary), text(f.path), text(f.notice))
 	if f.saved != "" {

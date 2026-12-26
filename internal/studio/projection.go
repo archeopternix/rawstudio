@@ -2,8 +2,6 @@ package studio
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -17,7 +15,6 @@ import (
 // Projection is immutable once published. Queued exports keep their own
 // snapshot even when another reference replaces the session calibration.
 type Projection struct {
-	ID       string
 	original image.Point
 	geometry []Settings
 	field    *preview.FlatField
@@ -38,19 +35,7 @@ func (p *Projection) Label() string {
 
 // Rebuild from the uncorrected original, retaining previous geometry when
 // the new reference was opened through an existing calibration.
-func (photo Photo) NewProjection(ctx context.Context, c *Calibration, edits []Settings) (*Projection, error) {
-	return photo.NewProjectionWithCorrection(ctx, c, edits, preview.DefaultCorrection())
-}
-
-func (photo Photo) NewProjectionWithCorrection(ctx context.Context, c *Calibration, edits []Settings, correction preview.Correction) (*Projection, error) {
-	return photo.newProjection(ctx, c, edits, correction, Base{})
-}
-
 func (photo Photo) ProjectionFromBase(ctx context.Context, c *Calibration, edits []Settings, base Base) (*Projection, error) {
-	return photo.newProjection(ctx, c, edits, preview.DefaultCorrection(), base)
-}
-
-func (photo Photo) newProjection(ctx context.Context, c *Calibration, edits []Settings, correction preview.Correction, base Base) (*Projection, error) {
 	p := new(Projection)
 	if old := photo.Projection; old != nil {
 		p.geometry = append(p.geometry, old.geometry...)
@@ -76,7 +61,7 @@ func (photo Photo) newProjection(ctx context.Context, c *Calibration, edits []Se
 	}
 	if base.Image == nil {
 		var err error
-		base, err = photo.developOriginal(ctx, c, Settings{}, false, false)
+		base, err = photo.developOriginal(ctx, c, false)
 		if err != nil {
 			return nil, err
 		}
@@ -86,21 +71,11 @@ func (photo Photo) newProjection(ctx context.Context, c *Calibration, edits []Se
 	if err != nil {
 		return nil, err
 	}
-	p.field, err = preview.NewFlatField(ctx, ref, correction)
+	p.field, err = preview.NewFlatField(ctx, ref, preview.DefaultCorrection())
 	if err != nil {
 		return nil, err
 	}
-	hash := sha256.New()
-	if err = json.NewEncoder(hash).Encode([]any{"projection-v2", p.original, p.geometry, p.field}); err != nil {
-		return nil, err
-	}
-	p.ID = fmt.Sprintf("%x", hash.Sum(nil))
 	return p, ctx.Err()
-}
-
-func (p *Projection) apply(ctx context.Context, base Base) (Base, error) {
-	base, _, err := p.applyEdits(ctx, base, nil)
-	return base, err
 }
 
 func (p *Projection) applyEdits(ctx context.Context, base Base, edits []Settings) (Base, int, error) {
@@ -148,7 +123,7 @@ func (p *Projection) referenceFrame(ctx context.Context, base Base) (image.Image
 				continue
 			}
 			if a.Type != "rotate" || cropped || rotation != (filters.FittedRotation{}) {
-				return Replay(ctx, base, p.geometry)
+				return replay(ctx, base, p.geometry, nil, 0)
 			}
 			op, err := (geo.RotationFilter{}).Build(a, frame)
 			if err != nil {
@@ -160,14 +135,14 @@ func (p *Projection) referenceFrame(ctx context.Context, base Base) (image.Image
 			var ok bool
 			rotation, ok = op.(filters.FittedRotation)
 			if !ok || rotation.AngleDegrees != 0 && math.Mod(rotation.AngleDegrees, 90) == 0 {
-				return Replay(ctx, base, p.geometry)
+				return replay(ctx, base, p.geometry, nil, 0)
 			}
 			frame.Max = rotation.OutputSize(base.Size)
 		}
 	}
 	src, ok := base.Image.(image.RGBA64Image)
 	if !ok {
-		return Replay(ctx, base, p.geometry)
+		return replay(ctx, base, p.geometry, nil, 0)
 	}
 	return preview.RotatedRegion(src, rotation.OutputSize(base.Size), frame, rotation.AngleDegrees+90*float64(rotation.QuarterTurns)), ctx.Err()
 }

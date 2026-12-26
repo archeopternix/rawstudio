@@ -2,8 +2,6 @@ package studio
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"github.com/archeopternix/go-photofilters/preview"
@@ -25,40 +23,22 @@ import (
 )
 
 const (
-	maxPixels   = 25_000_000
-	maxInput    = 128 << 20
-	previewEdge = 1600
+	maxPixels = 25_000_000
+	maxInput  = 128 << 20
 )
 
-type Identity struct {
-	Size     int64     `json:"bytes"`
-	Modified time.Time `json:"modified"`
-	SHA256   string    `json:"sha256"`
-}
-
 type Photo struct {
-	Projection       *Projection `json:"-"`
-	Path             string
-	ProjectDirectory string
-	RawWorkingBytes  uint64
-	Identity         Identity
-	Info             rawdecode.Info
-	RGB              string
-	PCDSize          image.Point
-	PCD              PCDSettings
-	PCDProvider      *pcd.TransformProvider
+	Projection *Projection
+	Path       string
+	size       int64
+	modified   time.Time
+	Info       rawdecode.Info
+	RGB        string
+	PCDSize    image.Point
+	PCD        PCDSettings
 }
 
 func Open(ctx context.Context, path string) (Photo, error) {
-	return open(ctx, path, true)
-}
-
-// Probe identifies a source without hashing its full contents.
-func Probe(ctx context.Context, path string) (Photo, error) {
-	return open(ctx, path, false)
-}
-
-func open(ctx context.Context, path string, digest bool) (Photo, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return Photo{}, err
@@ -75,7 +55,7 @@ func open(ctx context.Context, path string, digest bool) (Photo, error) {
 	if !info.Mode().IsRegular() || info.Size() > maxInput {
 		return Photo{}, errors.New("source must be a regular file of at most 128 MiB")
 	}
-	p := Photo{Path: path, Identity: Identity{Size: info.Size(), Modified: info.ModTime()}}
+	p := Photo{Path: path, size: info.Size(), modified: info.ModTime()}
 	var header [8]byte
 	if _, err := f.ReadAt(header[:], 0); err != nil && err != io.EOF {
 		return p, fmt.Errorf("read source signature: %w", err)
@@ -88,6 +68,7 @@ func open(ctx context.Context, path string, digest bool) (Photo, error) {
 			return p, err
 		}
 		p.RGB = "pcd"
+		p.PCD = PCDSettings{Profile: "standard", Levels: "none"}
 	case header[0] == 0xff && header[1] == 0xd8:
 		p.RGB = "jpeg"
 	case string(header[:]) == "\x89PNG\r\n\x1a\n":
@@ -112,13 +93,7 @@ func open(ctx context.Context, path string, digest bool) (Photo, error) {
 			return p, fmt.Errorf("%w: %s", rawdecode.ErrUnsupportedFormat, detected.Format)
 		}
 	}
-	if digest {
-		hash := sha256.New()
-		if _, err := io.Copy(hash, contextReader{ctx, f}); err != nil {
-			return p, fmt.Errorf("read source identity: %w", err)
-		}
-		p.Identity.SHA256 = hex.EncodeToString(hash.Sum(nil))
-	} else if err := ctx.Err(); err != nil {
+	if err := ctx.Err(); err != nil {
 		return p, err
 	}
 	return p, p.checkSource()
@@ -129,14 +104,11 @@ func (p Photo) checkSource() error {
 	if err != nil {
 		return fmt.Errorf("check source: %w", err)
 	}
-	if !info.Mode().IsRegular() || info.Size() != p.Identity.Size || !info.ModTime().Equal(p.Identity.Modified) {
+	if !info.Mode().IsRegular() || info.Size() != p.size || !info.ModTime().Equal(p.modified) {
 		return errors.New("the source changed on disk; reopen it")
 	}
 	return nil
 }
-
-// CheckSource checks whether the on-disk source still matches its opened identity.
-func (p Photo) CheckSource() error { return p.checkSource() }
 
 type Base struct {
 	Geometry   *preview.Geometry
@@ -144,47 +116,32 @@ type Base struct {
 	PCD        *PCDInfo
 	Image      image.Image
 	Size       image.Point
-	Embedded   bool
 	Warnings   []string
 	Resolution string
-}
-
-func (p Photo) Develop(ctx context.Context, c *Calibration, settings Settings, final bool) (Base, error) {
-	return p.develop(ctx, c, settings, final, !final)
 }
 
 // DevelopBase keeps the native raster for Studio's independent display proxies.
 // Use the preview demosaicer without downsampling or changing export quality.
 func (p Photo) DevelopBase(ctx context.Context, c *Calibration) (Base, error) {
-	return p.develop(ctx, c, Defaults(), false, false)
-}
-
-func (p Photo) develop(ctx context.Context, c *Calibration, settings Settings, final, downsample bool) (developed Base, err error) {
-	base, err := p.developOriginal(ctx, c, settings, final, downsample && p.Projection == nil)
+	base, err := p.developOriginal(ctx, c, false)
 	if err != nil || p.Projection == nil {
 		return base, err
 	}
-	base, err = p.Projection.apply(ctx, base)
-	if err == nil && downsample {
-		base.Image = DisplayImage(base.Image)
-	}
+	base, _, err = p.Projection.applyEdits(ctx, base, nil)
 	return base, err
 }
 
-func (p Photo) developOriginal(ctx context.Context, c *Calibration, settings Settings, final, downsample bool) (developed Base, err error) {
+func (p Photo) developOriginal(ctx context.Context, c *Calibration, final bool) (developed Base, err error) {
 	defer func() {
 		for _, warning := range developed.Warnings {
 			log.Printf("[WARN] %s: %s", p.Path, warning)
 		}
 	}()
-	if err := settings.Validate(); err != nil {
-		return Base{}, err
-	}
 	if err := p.checkSource(); err != nil {
 		return Base{}, err
 	}
 	if p.RGB == "pcd" {
-		result, err := p.decodePCD(ctx, pcd.Auto)
+		result, err := p.decodePCD(ctx)
 		if err != nil {
 			return Base{}, fmt.Errorf("decode Photo CD: %w", err)
 		}
@@ -193,9 +150,6 @@ func (p Photo) developOriginal(ctx context.Context, c *Calibration, settings Set
 			return Base{}, errors.New("Photo CD resolution changed. Check the companion files and reopen the source")
 		}
 		base := Base{Image: result.Image, Size: size, Warnings: result.Warnings, Resolution: result.Resolution.String(), PCD: p.pcdInfo(result)}
-		if downsample {
-			base.Image = DisplayImage(result.Image)
-		}
 		return base, p.checkSource()
 	}
 	if p.RGB != "" {
@@ -204,18 +158,15 @@ func (p Photo) developOriginal(ctx context.Context, c *Calibration, settings Set
 			return Base{}, err
 		}
 		base := Base{Image: rgb, Size: rgb.Bounds().Size(), Warnings: []string{"RGB input is interpreted as sRGB."}}
-		if downsample {
-			base.Image = DisplayImage(rgb)
-		}
 		return base, p.checkSource()
 	}
-	options, calErr := p.development(c, settings, final)
+	options, calErr := p.development(c, final)
 	if calErr != nil {
-		return p.previewAfterFailure(ctx, final || !downsample, calErr)
+		return Base{}, calErr
 	}
 	sensor, err := rawdecode.DecodeFile(ctx, p.Path, rawdecode.Options{MaxPixels: maxPixels})
 	if err != nil {
-		return p.previewAfterFailure(ctx, final || !downsample, fmt.Errorf("decode %s: %w", p.Info.Detection.Format, err))
+		return Base{}, fmt.Errorf("decode %s: %w", p.Info.Detection.Format, err)
 	}
 	if err := p.checkSource(); err != nil {
 		return Base{}, err
@@ -229,30 +180,16 @@ func (p Photo) developOriginal(ctx context.Context, c *Calibration, settings Set
 	}
 	result, err := rawdevelop.DevelopDetailed(ctx, sensor, options)
 	if err != nil {
-		return p.previewAfterFailure(ctx, final || !downsample, fmt.Errorf("develop RAW: %w", err))
+		return Base{}, fmt.Errorf("develop RAW: %w", err)
 	}
 	base := Base{Image: result.Image, Size: result.Image.Bounds().Size(), Warnings: append(sensor.Info.Warnings, result.Warnings...)}
 	if result.Info.ClippedSensorSites > 0 {
 		base.Warnings = append(base.Warnings, fmt.Sprintf("%d RAW sensor sites reached the saturation threshold", result.Info.ClippedSensorSites))
 	}
-	if downsample {
-		base.Image = DisplayImage(result.Image)
-	}
 	return base, ctx.Err()
 }
 
-func (p Photo) previewAfterFailure(ctx context.Context, final bool, cause error) (Base, error) {
-	if final || ctx.Err() != nil {
-		return Base{}, cause
-	}
-	base, err := p.EmbeddedPreview(ctx)
-	if err != nil && !errors.Is(err, errNoEmbedded) {
-		return Base{}, errors.Join(cause, err)
-	}
-	return base, cause
-}
-
-func (p Photo) development(c *Calibration, settings Settings, final bool) (rawdevelop.Options, error) {
+func (p Photo) development(c *Calibration, final bool) (rawdevelop.Options, error) {
 	if c == nil {
 		return rawdevelop.Options{}, fmt.Errorf("%w: select a verified calibration for %s", rawdevelop.ErrMissingCalibration, p.Info.Metadata.Model)
 	}
@@ -270,60 +207,18 @@ func (p Photo) development(c *Calibration, settings Settings, final bool) (rawde
 			return rawdevelop.Options{}, fmt.Errorf("%w: saturation code for CFA site %d must exceed its black level", rawdevelop.ErrMissingCalibration, i+1)
 		}
 	}
-	workingBytes := p.RawWorkingBytes
-	if workingBytes == 0 {
-		workingBytes = 512 << 20
-	}
 	options := rawdevelop.Options{
 		MatrixProfile: &c.profile, Levels: &rawdevelop.SensorLevels{Black: black, White: c.White},
-		ExposureEV: settings.RawExposure, MaxPixels: maxPixels, MaxWorkingBytes: workingBytes,
-	}
-	if settings.LinearClip {
-		options.Tone = rawdevelop.ToneLinearClip
-	}
-	switch settings.RawWB.Mode {
-	case "manual":
-		gains := make([]float64, len(s.CFA.Pattern))
-		for i, site := range s.CFA.Pattern {
-			switch site {
-			case rawdecode.Red:
-				gains[i] = settings.RawWB.Gains[0]
-			case rawdecode.Green:
-				gains[i] = settings.RawWB.Gains[1]
-			case rawdecode.Blue:
-				gains[i] = settings.RawWB.Gains[2]
-			}
-		}
-		options.WhiteBalance = rawdevelop.WhiteBalanceOptions{Mode: rawdevelop.WBManual, Gains: gains}
-	case "neutral_region":
-		if !settings.RawWB.Region.In(image.Rect(0, 0, s.Width, s.Height)) {
-			return rawdevelop.Options{}, errors.New("neutral reference is outside the RAW sensor")
-		}
-		options.WhiteBalance = rawdevelop.WhiteBalanceOptions{Mode: rawdevelop.WBNeutralReference, NeutralRegion: settings.RawWB.Region}
+		MaxPixels: maxPixels, MaxWorkingBytes: 512 << 20,
 	}
 	if final {
 		options.Demosaic = rawdevelop.DemosaicRCD
-	}
-	if settings.Recover {
-		options.Highlight = rawdevelop.HighlightRecover
 	}
 	return options, nil
 }
 
 func Render(ctx context.Context, base Base, settings Settings) (image.Image, []filters.Diagnostics, error) {
 	return render(ctx, base, settings, 0)
-}
-
-// FrameCrop converts a detected black-frame crop to full-resolution coordinates.
-func FrameCrop(base Base, steps []filters.Diagnostics) image.Rectangle {
-	for _, step := range steps {
-		if step.Filter != "BlackFrame" || step.Crop == nil || step.Crop.Empty() || *step.Crop == base.Image.Bounds() {
-			continue
-		}
-		b := base.Image.Bounds()
-		return geo.Map(step.Crop.Sub(b.Min), b.Size(), image.Rectangle{Max: base.Size})
-	}
-	return image.Rectangle{}
 }
 
 func (s Settings) endsWithSharpen() bool {
@@ -340,7 +235,7 @@ func render(ctx context.Context, base Base, settings Settings, maxEdge int) (ima
 	if err := settings.Validate(); err != nil {
 		return nil, nil, err
 	}
-	if base.Image == nil || base.Embedded {
+	if base.Image == nil {
 		return nil, nil, errors.New("a developed image is required")
 	}
 	var steps []filters.Filter
@@ -348,7 +243,7 @@ func render(ctx context.Context, base Base, settings Settings, maxEdge int) (ima
 	frame := base.Image.Bounds()
 	for _, step := range settings.Filters {
 		if step.Enabled && step.Type == "black_frame" {
-			estimate, err := geo.Detect(ctx, base.Image)
+			estimate, err := filters.DetectScanFrame(ctx, base.Image)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -376,7 +271,7 @@ func render(ctx context.Context, base Base, settings Settings, maxEdge int) (ima
 		cropRect = geo.Map(settings.Crop, base.Size, base.Image.Bounds())
 	}
 	if cropRect != base.Image.Bounds() {
-		crop, err := geo.Crop(cropRect)
+		crop, err := filters.NewCrop(filters.CropConfig{Rect: cropRect})
 		if err != nil {
 			return nil, nil, err
 		}
@@ -424,18 +319,6 @@ func render(ctx context.Context, base Base, settings Settings, maxEdge int) (ima
 	}
 	return result.Image, diagnostics, err
 }
-
-func DisplayImage(img image.Image) image.Image {
-	if max(img.Bounds().Dx(), img.Bounds().Dy()) <= previewEdge {
-		return img
-	}
-	return scale(img, previewEdge)
-}
-
-// Thumbnail returns a small image suitable for retaining in the filmstrip.
-func Thumbnail(img image.Image) image.Image { return scale(img, 96) }
-
-func scale(img image.Image, maxEdge int) *image.NRGBA64 { return filters.Scale(img, maxEdge) }
 
 func validDimensions(width, height int) bool {
 	return width > 0 && height > 0 && width <= maxPixels/height

@@ -4,9 +4,6 @@ package studio
 
 import "os"
 
-func publish(from, to string, replace bool) error {
-	if replace {
-		return os.Rename(from, to)
-	}
+func publish(from, to string) error {
 	return os.Link(from, to)
 }

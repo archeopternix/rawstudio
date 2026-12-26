@@ -2,6 +2,7 @@ package logic
 
 import (
 	"context"
+	filters "github.com/archeopternix/go-photofilters"
 	"github.com/archeopternix/rawstudio/filter/api"
 	"image"
 	"image/color"
@@ -67,7 +68,7 @@ func TestBlackFrame(t *testing.T) {
 	draw.Draw(src, src.Bounds(), image.Black, image.Point{}, draw.Src)
 	inner := src.Bounds().Inset(30)
 	draw.Draw(src, inner, image.NewUniform(color.Gray{Y: 170}), image.Point{}, draw.Src)
-	f, err := Detect(context.Background(), src)
+	f, err := filters.DetectScanFrame(context.Background(), src)
 	if err != nil || f.Rect != inner {
 		t.Fatal(f, err)
 	}
@@ -81,7 +82,7 @@ func TestAsymmetricBorders(t *testing.T) {
 		src := image.NewRGBA(image.Rect(0, 0, 500, 400))
 		draw.Draw(src, src.Bounds(), image.Black, image.Point{}, draw.Src)
 		draw.Draw(src, inner, image.White, image.Point{}, draw.Src)
-		f, err := Detect(context.Background(), src)
+		f, err := filters.DetectScanFrame(context.Background(), src)
 		if err != nil || f.Rect != inner {
 			t.Errorf("want %v, got %v (%v)", inner, f.Rect, err)
 		}

@@ -10,8 +10,8 @@ import (
 
 // Balance is a relative correction on developed RGB, independent of RAW gains.
 type Balance struct {
-	Kelvin int `json:"kelvin"`
-	Tint   int `json:"tint"`
+	Kelvin int
+	Tint   int
 }
 
 const NeutralKelvin = filters.NeutralKelvin
@@ -19,12 +19,12 @@ const NeutralKelvin = filters.NeutralKelvin
 // Sharpen stores fractions and a radius in pixels. Publish a new value for
 // each change so a running preview keeps its own immutable settings.
 type Sharpen struct {
-	Manual        bool    `json:"manual"`
-	Amount        float64 `json:"amount"`
-	Radius        float64 `json:"radius"`
-	Threshold     float64 `json:"threshold"`
-	HaloLimit     float64 `json:"halo_limit"`
-	MinConfidence float64 `json:"min_confidence"`
+	Manual        bool
+	Amount        float64
+	Radius        float64
+	Threshold     float64
+	HaloLimit     float64
+	MinConfidence float64
 }
 
 func (s *Sharpen) Config() filters.SharpenConfig {
@@ -41,30 +41,30 @@ func (s *Sharpen) Config() filters.SharpenConfig {
 
 type Adjustment struct {
 	// Residual neutral a*, b* at L* 25, 50 and 75.
-	LAB        *[3][2]float64 `json:"residual_lab,omitempty"`
-	RangeSigma float64        `json:"range_sigma,omitempty"`
-	Radius     int            `json:"chroma_radius,omitempty"`
-	// Explicit restoration estimates keep project replay independent of image scale.
-	WhiteBalance *filters.WhiteBalanceConfig `json:"white_balance_config,omitempty"`
-	FilmFade     *filters.FilmFadeConfig     `json:"film_fade_config,omitempty"`
-	ColorCast    *filters.ColorCastConfig    `json:"color_cast_config,omitempty"`
-	AutoLevels   *filters.AutoLevelsConfig   `json:"auto_levels_config,omitempty"`
-	Type         string                      `json:"type"`
-	Enabled      bool                        `json:"enabled"`
-	Amount       float64                     `json:"amount,omitempty"`
-	// Nil preserves expanded quarter turns in older sidecars.
-	Autoscale *bool `json:"autoscale,omitempty"`
+	LAB        *[3][2]float64
+	RangeSigma float64
+	Radius     int
+	// Explicit restoration estimates keep edit replay independent of image scale.
+	WhiteBalance *filters.WhiteBalanceConfig
+	FilmFade     *filters.FilmFadeConfig
+	ColorCast    *filters.ColorCastConfig
+	AutoLevels   *filters.AutoLevelsConfig
+	Type         string
+	Enabled      bool
+	Amount       float64
+	// Nil uses expanded quarter turns.
+	Autoscale *bool
 	// SwapAxes keeps a quarter turn expanded before fine rotation.
-	SwapAxes bool `json:"swap_axes,omitempty"`
+	SwapAxes bool
 	// Nil preserves automatic estimation for older settings. Replace values
 	// atomically so published snapshots never share mutable slider state.
-	Balance  *Balance                  `json:"balance,omitempty"`
-	Cast     *[3]int                   `json:"cast,omitempty"`
-	HSL      *filters.HSL              `json:"hsl,omitempty"`
-	Curve    *filters.ToneCurve        `json:"curve,omitempty"`
-	Noise    *filters.NoiseReduction   `json:"noise,omitempty"`
-	Vignette *filters.CreativeVignette `json:"creative_vignette,omitempty"`
-	Sharpen  *Sharpen                  `json:"sharpen,omitempty"`
+	Balance  *Balance
+	Cast     *[3]int
+	HSL      *filters.HSL
+	Curve    *filters.ToneCurve
+	Noise    *filters.NoiseReduction
+	Vignette *filters.CreativeVignette
+	Sharpen  *Sharpen
 }
 type Parameter struct {
 	Default  Adjustment

@@ -11,8 +11,7 @@ import (
 
 type pcdReprocess struct {
 	photo   studio.Photo
-	history studio.Project
-	options *studio.ExportOptions
+	history editHistory
 }
 
 func (s *shell) pcdDialog() {
@@ -50,10 +49,10 @@ func (s *shell) pcdDialog() {
 		if next.Profile == current.Profile && next.Experimental == current.Experimental && next.Levels == current.Levels {
 			return
 		}
-		snapshot := &pcdReprocess{photo: d.photo, options: d.exportOptions}
+		snapshot := &pcdReprocess{photo: d.photo, history: s.history}
 		snapshot.photo.PCD = next
-		snapshot.history.History, snapshot.history.Cursor = s.history.snapshot()
-		s.loadDocument(openRequest{path: d.openPath, reprocess: snapshot})
+		snapshot.history.cache = nil
+		s.loadDocument(openRequest{path: d.photo.Path, reprocess: snapshot})
 	}
 	s.showError("Photo CD", s.app.ShowDialog("Photo CD Image Info", yui.Box(yui.BoxStyle{Gap: 6, Align: yui.Stretch}, items...), func() {}, yui.DialogAction{Label: "Cancel"}, yui.DialogAction{Label: "Apply", Default: true, Action: apply}))
 }

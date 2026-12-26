@@ -1,19 +1,6 @@
 package logic
 
-import (
-	"context"
-	"image"
-
-	filters "github.com/archeopternix/go-photofilters"
-)
-
-func Detect(ctx context.Context, src image.Image) (filters.FrameEstimate, error) {
-	return filters.DetectScanFrame(ctx, src)
-}
-func ScanCrop(r, b image.Rectangle) image.Rectangle { return filters.ScanCrop(r, b) }
-func Crop(rect image.Rectangle) (filters.Filter, error) {
-	return filters.NewCrop(filters.CropConfig{Rect: rect})
-}
+import "image"
 
 // Map rounds outward to keep every selected source pixel.
 func Map(r image.Rectangle, size image.Point, b image.Rectangle) image.Rectangle {

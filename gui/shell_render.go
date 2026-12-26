@@ -15,8 +15,6 @@ import (
 type document struct {
 	geometry      *preview.Geometry
 	colourChanged bool
-	openPath      string
-	exportOptions *studio.ExportOptions
 	photo         studio.Photo
 	source        studio.Base
 	size          image.Point
@@ -32,7 +30,6 @@ type resolution struct {
 }
 
 func (s *shell) decode(ctx context.Context, photo studio.Photo, calibration *studio.Calibration, area image.Point) (*document, error) {
-	photo.RawWorkingBytes = s.rawMemory
 	base, err := photo.DevelopBase(ctx, calibration)
 	if err != nil {
 		return nil, err
@@ -124,9 +121,6 @@ func (s *shell) loadDocument(req openRequest) {
 				return
 			}
 			d := result.doc
-			if d.exportOptions != nil {
-				s.filter.Set("")
-			}
 			s.loading = false
 			s.native = nil
 			s.previewed = false

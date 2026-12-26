@@ -56,13 +56,13 @@ func restoreFrame(ctx context.Context, f frameState, area image.Point, native im
 		return nil
 	}
 	if detectBorders {
-		frame, err := geo.Detect(ctx, f.output)
+		frame, err := filters.DetectScanFrame(ctx, f.output)
 		if err != nil {
 			return f, nil, "", err
 		}
 		b := f.output.Bounds()
 		if !frame.Rect.Empty() && frame.Rect != b && frame.Confidence >= filters.DefaultBlackFrameConfig().MinConfidence {
-			crop := geo.Map(geo.ScanCrop(frame.Rect, b).Sub(b.Min), b.Size(), image.Rectangle{Max: f.size})
+			crop := geo.Map(filters.ScanCrop(frame.Rect, b).Sub(b.Min), b.Size(), image.Rectangle{Max: f.size})
 			if !crop.Empty() && crop != (image.Rectangle{Max: f.size}) {
 				if err := apply("AutoCrop", studio.Settings{Crop: crop}); err != nil {
 					return f, nil, "", err
@@ -81,7 +81,7 @@ func restoreFrame(ctx context.Context, f frameState, area image.Point, native im
 		return f, nil, "", err
 	}
 	p := report.Parameters
-	noise := restoration.Measure(ctx, native)
+	noise := filters.MeasureNoise(ctx, native)
 	one := [3]float64{1, 1, 1}
 	for _, step := range []struct {
 		name   string
@@ -92,7 +92,7 @@ func restoreFrame(ctx context.Context, f frameState, area image.Point, native im
 		{"Film Fade", p.FilmFade.Blend > 0 && (p.FilmFade.Black != [3]float64{} || p.FilmFade.White != one), studio.Adjustment{Type: "film_fade", FilmFade: &p.FilmFade}},
 		{"Color Cast", p.ColorCast.Blend > 0 && (p.ColorCast.Offsets != [3]float64{} || p.ColorCast.Gains != one), studio.Adjustment{Type: "color_cast", ColorCast: &p.ColorCast}},
 		{"Residual LAB", true, studio.Adjustment{Type: "residual_lab"}},
-		{"Chroma Denoise", true, noise.Denoise()},
+		{"Chroma Denoise", true, restoration.Denoise(noise)},
 		{"Auto Levels", p.Levels.Blend > 0 && (p.Levels.Black != 0 || p.Levels.White != 1), studio.Adjustment{Type: "auto_levels", AutoLevels: &p.Levels}},
 		{"Exposure", p.Exposure.EV != 0, studio.Adjustment{Type: "exposure", Amount: p.Exposure.EV}},
 		{"Gamma", p.Gamma.Gamma != 1, studio.Adjustment{Type: "gamma", Amount: p.Gamma.Gamma}},
