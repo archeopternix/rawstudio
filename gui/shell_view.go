@@ -18,7 +18,7 @@ func (s *shell) confirm(question string, proceed func()) {
 	if s.confirming {
 		return
 	}
-	if !s.dirty.Get() && s.auto == nil {
+	if !s.dirty.Get() {
 		proceed()
 		return
 	}
@@ -39,7 +39,7 @@ func (s *shell) closeGuard() bool {
 	if s.busy || s.writing() {
 		return false
 	}
-	if s.closing || (!s.dirty.Get() && s.auto == nil) {
+	if s.closing || !s.dirty.Get() {
 		return true
 	}
 	s.confirm("Close and discard unsaved edits?", func() { s.closing = true; s.app.Close() })

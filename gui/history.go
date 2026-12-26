@@ -253,10 +253,6 @@ func (s *shell) commitFrame(ctx context.Context, f frameState, commit func() str
 }
 
 func (s *shell) jump(target int) {
-	if s.auto != nil {
-		s.warning("Apply or cancel Auto before navigating history")
-		return
-	}
 	h := &s.history
 	if s.busy || s.loading || s.confirming || s.exporting || s.doc == nil || target == h.cursor || target > len(h.entries) || target < 0 && (target != -1 || len(h.baseline) == 0) {
 		return
@@ -270,10 +266,6 @@ func (s *shell) jump(target int) {
 	})
 }
 func (s *shell) undo() {
-	if s.auto != nil {
-		s.cancelAuto()
-		return
-	}
 	if s.history.cursor > 0 {
 		s.jump(s.history.cursor - 1)
 	}

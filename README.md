@@ -53,19 +53,11 @@ Sharpen starts off. Move a slider or choose a [sharpening preset](filter/sharpen
 
 For output sharpening, apply Sharpen last. Both desktop and CLI exports then resize before sharpening. Earlier sharpening stays in its recorded position. Radius is measured in pixels of the image being processed, so preview and export can differ in apparent detail and Auto decisions. Check the exported image at 1:1 when evaluating film grain and fine edges.
 
-### Auto restoration and adaptive presets
-
-Choose **Default** beside **Auto**, then click **Auto**. Studio checks the last applied image for scan borders and estimates corrections using Natural restoration. The Auto panel shows the first estimate and your current values side by side. Switch between control groups to adjust tone, detail, white balance, film fade, color cast, levels and residual LAB.
-
-Choose **Save as preset…** to name your adjustments. If Auto suggested +0.50 EV and you changed it to +0.60 EV, the preset increases future Auto exposure corrections by 20%. A new estimate of +0.80 EV becomes +0.96 EV. For gamma and RGB gains, the percentage applies to the change from 1. Near neutral, Studio stores the difference as a fraction of the available range to avoid unstable ratios. Crop detection runs separately for each image.
-
-Selecting another preset during preview starts from the same first estimate and replaces the current adjustments. **Reset** reloads the selected preset. Choose **Default** to return to the original estimate. Use **Update preset…** to replace a saved profile or **Manage presets…** to rename or delete one. Studio remembers the selection in `%APPDATA%\GoRAW Studio\auto-presets.json`.
-
-Choose **Apply** to commit each active correction to history or **Cancel** to leave the image unchanged. Press **Esc** during Auto analysis to cancel processing. Reopening a project or exporting uses the committed values even if the preset changes.
-
 ### History
 
-Applying an individual filter adds one step. Press **Ctrl+Z** to undo and **Ctrl+Shift+Z** or **Ctrl+Y** to redo. Click a history entry to restore that state directly. The newest entries appear first. The highlighted entry is current and dimmed entries are available to redo. Collapse the panel by clicking its header.
+Choose **Auto** beside **Reload** to restore the last applied image. Apply or discard pending adjustments first. Auto checks for scan borders, crops reliable detections and estimates corrections on the resulting preview using the Natural preset. Each correction adds its own history step. Press **Esc** during processing to cancel the whole operation. Reopening a project or exporting reuses the saved values.
+
+Each successful **Apply** adds one step. Press **Ctrl+Z** to undo and **Ctrl+Shift+Z** or **Ctrl+Y** to redo. Click a history entry to restore that state directly. The newest entries appear first. The highlighted entry is current and dimmed entries are available to redo. Collapse the panel by clicking its header.
 
 History details show up to 30 characters. Hover for the complete text. **Back to original** restores the loaded image. You can still redo edits until you apply a new filter. Applying a filter from an earlier position replaces the redo branch. The panel retains the latest 500 steps individually and groups older edits into **Earlier edits**. Save editable project metadata during export to reopen this history later.
 

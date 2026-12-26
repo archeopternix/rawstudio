@@ -94,9 +94,7 @@ func (s *shell) checkResize() {
 			s.previewed = false
 			s.history.cache = h.cache
 			s.swapPreview(next.pristine, next.aligned, next.view.neutral)
-			if s.auto != nil {
-				s.previewAuto(true)
-			} else if active, _ := previewSettings(s.settings, s.cropping); len(active.Filters) > 0 {
+			if active, _ := previewSettings(s.settings, s.cropping); len(active.Filters) > 0 {
 				s.render()
 			} else {
 				s.publish()
@@ -158,11 +156,6 @@ func (s *shell) inspect(scale float64) {
 	d := s.doc
 	edits := s.history.active()
 	active, _ := previewSettings(s.settings, s.cropping)
-	var session *autoSession
-	if s.auto != nil {
-		snapshot := *s.auto
-		session = &snapshot
-	}
 	s.calculate("Preparing native view…", func(ctx context.Context) func() {
 		src := d.source.Image
 		original := image.NewRGBA(image.Rectangle{Max: src.Bounds().Size()})
@@ -175,13 +168,7 @@ func (s *shell) inspect(scale float64) {
 			}
 		}
 		view := &inspection{pristine: original, before: f.output, aligned: f.aligned, front: f.output}
-		if session != nil {
-			next, _, err := session.render(ctx, f, image.Point{}, nil, false)
-			if err != nil {
-				return func() { s.processingError(err) }
-			}
-			view.before, view.front = session.before, next.output
-		} else if len(active.Filters) > 0 {
+		if len(active.Filters) > 0 {
 			var next frameState
 			next, err = f.apply(ctx, active)
 			view.front = next.output
