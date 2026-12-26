@@ -45,24 +45,25 @@ func weights(radius int) *kernel {
 	return k
 }
 
-// Bound the negative lobes by the central four samples to suppress ringing.
-func (r *rotatedRegion) sample(i, j int, u, v float32) color.RGBA64 {
-	wx, wy := &r.kernel[int(u*phases+.5)], &r.kernel[int(v*phases+.5)]
-	var sum, hi pixel
-	lo := pixel{1, 1, 1, 1}
+// A 32-pixel square spans at most 45 source pixels when rotated.
+// Leave space for the six-tap filter and fractional offsets.
+const block = 32
+const stride = 52
+
+type tile struct {
+	x, y int
+	data [stride * stride]pixel
+}
+
+func (t *tile) load(r *rotatedRegion, x, y int) {
+	cx, cy := r.at(float64(x)+15.5, float64(y)+15.5)
+	t.x, t.y = int(math.Floor(cx))-25, int(math.Floor(cy))-25
 	b := r.src.Bounds()
-	inside := i >= b.Min.X+2 && j >= b.Min.Y+2 && i+3 < b.Max.X && j+3 < b.Max.Y
-	for row, fy := range wy {
-		if fy == 0 && row != 2 && row != 3 {
-			continue
-		}
-		for col, fx := range wx {
-			if fx == 0 && col != 2 && col != 3 {
-				continue
-			}
-			x, y := i+col-2, j+row-2
+	for row := range stride {
+		for col := range stride {
+			x, y := t.x+col, t.y+row
 			c := color.RGBA64{A: 65535}
-			if inside || image.Pt(x, y).In(b) {
+			if image.Pt(x, y).In(b) {
 				c = r.src.RGBA64At(x, y)
 			}
 			p := pixel{decode[c.R], decode[c.G], decode[c.B], 1}
@@ -74,6 +75,27 @@ func (r *rotatedRegion) sample(i, j int, u, v float32) color.RGBA64 {
 					p = pixel{a * decode[uint32(c.R)*65535/uint32(c.A)], a * decode[uint32(c.G)*65535/uint32(c.A)], a * decode[uint32(c.B)*65535/uint32(c.A)], a}
 				}
 			}
+			t.data[row*stride+col] = p
+		}
+	}
+}
+
+// Bound the negative lobes by the central four samples to suppress ringing.
+func (r *rotatedRegion) sample(i, j int, u, v float32) color.RGBA64 {
+	wx, wy := &r.kernel[int(u*phases+.5)], &r.kernel[int(v*phases+.5)]
+	var sum, hi pixel
+	lo := pixel{1, 1, 1, 1}
+	t := r.tile
+	start := (j-t.y-2)*stride + i - t.x - 2
+	for row, fy := range wy {
+		if fy == 0 && row != 2 && row != 3 {
+			continue
+		}
+		for col, fx := range wx {
+			if fx == 0 && col != 2 && col != 3 {
+				continue
+			}
+			p := t.data[start+row*stride+col]
 			w := fx * fy
 			sum.r += p.r * w
 			sum.g += p.g * w

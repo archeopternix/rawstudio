@@ -6,9 +6,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/archeopternix/go-photofilters/preview"
 	registry "github.com/archeopternix/rawstudio/filter"
 	geo "github.com/archeopternix/rawstudio/filter/geometry/logic"
-	"github.com/archeopternix/rawstudio/internal/preview"
 	"image"
 	_ "image/png"
 	"io"
@@ -22,7 +22,6 @@ import (
 	filters "github.com/archeopternix/go-photofilters"
 	rawdecode "github.com/archeopternix/go-rawdecode"
 	rawdevelop "github.com/archeopternix/go-rawdevelop"
-	"golang.org/x/image/draw"
 )
 
 const (
@@ -398,11 +397,11 @@ func render(ctx context.Context, base Base, settings Settings, maxEdge int) (ima
 		}
 		if !base.Draft {
 			if rotation, ok := filter.(filters.FittedRotation); ok {
-				filter = qualityRotation{rotation}
+				filter = filters.QualityRotation{FittedRotation: rotation}
 			}
 		}
 		if step.Type == "sharpen" && maxEdge > 0 && settings.endsWithSharpen() {
-			steps = append(steps, resizeFilter(maxEdge))
+			steps = append(steps, filters.Resize(maxEdge))
 			maxEdge = 0
 		}
 		if filter != nil {
@@ -410,7 +409,7 @@ func render(ctx context.Context, base Base, settings Settings, maxEdge int) (ima
 		}
 	}
 	if maxEdge > 0 {
-		steps = append(steps, resizeFilter(maxEdge))
+		steps = append(steps, filters.Resize(maxEdge))
 	}
 	pipeline, err := filters.NewPipeline(steps...)
 	if err != nil {
@@ -436,30 +435,7 @@ func DisplayImage(img image.Image) image.Image {
 // Thumbnail returns a small image suitable for retaining in the filmstrip.
 func Thumbnail(img image.Image) image.Image { return scale(img, 96) }
 
-type resizeFilter int
-
-func (edge resizeFilter) Apply(ctx context.Context, img image.Image) (filters.Result, error) {
-	if err := ctx.Err(); err != nil {
-		return filters.Result{}, err
-	}
-	result := scale(img, int(edge))
-	return filters.Result{Image: result, Diagnostics: filters.Diagnostics{
-		Filter: "resize", Applied: result.Bounds().Size() != img.Bounds().Size(),
-	}}, ctx.Err()
-}
-
-func scale(img image.Image, maxEdge int) *image.NRGBA64 {
-	size := img.Bounds().Size()
-	edge := max(size.X, size.Y)
-	if edge <= maxEdge {
-		dst := image.NewNRGBA64(image.Rectangle{Max: size})
-		draw.Draw(dst, dst.Bounds(), img, img.Bounds().Min, draw.Src)
-		return dst
-	}
-	dst := image.NewNRGBA64(image.Rect(0, 0, max(1, size.X*maxEdge/edge), max(1, size.Y*maxEdge/edge)))
-	draw.BiLinear.Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Src, nil)
-	return dst
-}
+func scale(img image.Image, maxEdge int) *image.NRGBA64 { return filters.Scale(img, maxEdge) }
 
 func validDimensions(width, height int) bool {
 	return width > 0 && height > 0 && width <= maxPixels/height

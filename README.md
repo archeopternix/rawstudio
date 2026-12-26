@@ -8,7 +8,9 @@ Download `rawstudio_<tag>_windows_amd64.zip` and `checksums.txt` from the same [
 
 ## Build and run
 
-Install Go 1.27.3 or later and Git. From the repository root in PowerShell, build with the GoYUI close-veto patch so the window can warn before discarding unsaved edits.
+Install Go 1.27.3 or later and Git. This development version uses the matching `go-photofilters` checkout at `../go-photofilters` until the new filters are released.
+
+From the repository root in PowerShell, build with the GoYUI close-veto patch so the window can warn before discarding unsaved edits.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
@@ -34,6 +36,8 @@ The desktop sidebar contains Crop, Rotation, White Balance, Tone, Tone Curve, Co
 Adjustments use a cached image sized to the canvas. Slider values update during a drag and the preview recalculates on release. The status bar shows each calculation. After 150 ms a spinner appears and input pauses until the calculation finishes. Choose **Apply** to commit the current filter and start the next edit. **Reset** clears the current adjustment. Switching panels or entering Export discards uncommitted changes.
 
 In **Crop**, choose **Detect black borders** or drag the frame. Corners keep proportions, edge handles change one dimension, and dragging inside moves the frame. In **Rotation**, use the curved arrows for quarter turns or enter an angle from −180° to +180° and press Enter. The fine slider adjusts the angle by up to 5° in either direction. **Auto Straighten** estimates tilt from the last applied image. Review or refine the correction before choosing **Apply**. Autoscale trims empty corners for fine rotations.
+
+For the sharpest result, fine-tune rotation immediately after opening a calibrated photo. Studio combines the calibration rotation, crop and subsequent compatible rotations into one Lanczos 3 resampling pass. A color or detail edit between rotations starts a separate pass. Dragging uses a faster bilinear preview.
 
 ### White balance, tone and color
 

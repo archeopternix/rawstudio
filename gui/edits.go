@@ -153,7 +153,7 @@ func (s *shell) apply() {
 	}
 	name := s.filter.Get()
 	reuse := s.previewed && edit.Crop.Empty() && len(geometry.Filters) == 0
-	reuseRotation:=s.previewed&&edit.Crop.Empty()&&name=="Rotation"
+	reuseRotation := s.previewed && edit.Crop.Empty() && name == "Rotation"
 	front := s.front
 	s.runBusy("Applying "+name, func(ctx context.Context) (func(), error) {
 		f := frameState{d.view.neutral, d.aligned, d.size, d.geometry}

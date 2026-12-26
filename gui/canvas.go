@@ -7,7 +7,7 @@ import (
 	"image/draw"
 	"time"
 
-	"github.com/archeopternix/rawstudio/internal/preview"
+	"github.com/archeopternix/go-photofilters/preview"
 	"github.com/archeopternix/rawstudio/internal/studio"
 )
 

@@ -11,13 +11,14 @@ import (
 // rotatedRegion maps cropped output centers to source coordinates. The fitted
 // rotation's inscribed frame is centered and has the same parity as the canvas.
 type rotatedRegion struct {
-	clips []clip
+	clips  []clip
 	kernel *kernel
+	tile   *tile
 	src    image.RGBA64Image
 	rect   image.Rectangle
 	transform
 }
-type clip struct{
+type clip struct {
 	transform
 	size image.Point
 }
@@ -61,12 +62,14 @@ func NewGeometry(src image.RGBA64Image) Geometry {
 func (g Geometry) Size() image.Point { return g.region.rect.Size() }
 func (g Geometry) Then(size image.Point, crop image.Rectangle, degrees float64) Geometry {
 	next := mapping(g.region.rect, size, crop, degrees)
-	if len(g.region.clips)>0{
-		g.region.clips=append([]clip(nil),g.region.clips...)
-		for i,c:=range g.region.clips{g.region.clips[i].transform=c.compose(next)}
+	if len(g.region.clips) > 0 {
+		g.region.clips = append([]clip(nil), g.region.clips...)
+		for i, c := range g.region.clips {
+			g.region.clips[i].transform = c.compose(next)
+		}
 	}
-	if size==g.Size()&&math.Mod(degrees,90)!=0{
-		g.region.clips=append(g.region.clips,clip{next,g.Size()})
+	if size == g.Size() && math.Mod(degrees, 90) != 0 {
+		g.region.clips = append(g.region.clips, clip{next, g.Size()})
 	}
 	g.region.transform = g.region.compose(next)
 	g.region.rect = image.Rectangle{Max: crop.Size()}
@@ -103,8 +106,10 @@ func (g Geometry) Display(ctx context.Context, size image.Point) (*image.RGBA, e
 		g.region.x0 = (x-float64(b.Min.X)+.5)*scale - .5
 		g.region.y0 = (y-float64(b.Min.Y)+.5)*scale - .5
 		g.toField = g.toField.compose(transform{offset, offset, 1 / scale, 0})
-		g.region.clips=append([]clip(nil),g.region.clips...)
-		for i,c:=range g.region.clips{g.region.clips[i].transform=c.compose(transform{offset,offset,1/scale,0})}
+		g.region.clips = append([]clip(nil), g.region.clips...)
+		for i, c := range g.region.clips {
+			g.region.clips[i].transform = c.compose(transform{offset, offset, 1 / scale, 0})
+		}
 	}
 	img, err := g.Render(ctx)
 	if err != nil {
@@ -115,17 +120,35 @@ func (g Geometry) Display(ctx context.Context, size image.Point) (*image.RGBA, e
 	return out, nil
 }
 func (g Geometry) Render(ctx context.Context) (*image.NRGBA64, error) {
-	if g.field != nil {
-		return g.field.apply(ctx, &g.region, g.toField)
-	}
 	dst := image.NewNRGBA64(g.region.rect)
-	err := rows(ctx, g.Size().Y, func(y int) {
-		for x := range g.Size().X {
-			c := g.region.RGBA64At(x, y)
-			if c.A == 65535 {
-				dst.SetNRGBA64(x, y, color.NRGBA64{R: c.R, G: c.G, B: c.B, A: c.A})
-			} else {
-				dst.SetRGBA64(x, y, c)
+	size := g.Size()
+	err := rows(ctx, (size.Y+block-1)/block, func(strip int) {
+		r := g.region
+		// Integer mappings require neither interpolation nor temporary pixels.
+		if r.kernel != nil && (r.sin != math.Round(r.sin) || r.cos != math.Round(r.cos) || r.x0 != math.Round(r.x0) || r.y0 != math.Round(r.y0)) {
+			r.tile = new(tile)
+		}
+		y0 := strip * block
+		for x0 := 0; x0 < size.X; x0 += block {
+			if ctx.Err() != nil {
+				return
+			}
+			if r.tile != nil {
+				r.tile.load(&r, x0, y0)
+			}
+			for y := y0; y < min(y0+block, size.Y); y++ {
+				for x := x0; x < min(x0+block, size.X); x++ {
+					c := r.RGBA64At(x, y)
+					p := color.NRGBA64{R: c.R, G: c.G, B: c.B, A: c.A}
+					if c.A != 65535 {
+						p = color.NRGBA64Model.Convert(c).(color.NRGBA64)
+					}
+					if g.field != nil {
+						fx, fy := g.toField.at(float64(x), float64(y))
+						p = g.field.correct(p, fx, fy)
+					}
+					dst.SetNRGBA64(x, y, p)
+				}
 			}
 		}
 	})
@@ -135,9 +158,11 @@ func (r *rotatedRegion) Bounds() image.Rectangle { return r.rect }
 func (r *rotatedRegion) ColorModel() color.Model { return color.RGBA64Model }
 func (r *rotatedRegion) At(x, y int) color.Color { return r.RGBA64At(x, y) }
 func (r *rotatedRegion) RGBA64At(x, y int) color.RGBA64 {
-	for _,clip:=range r.clips{
-		u,v:=clip.at(float64(x),float64(y))
-		if u < -.5||v < -.5||u>float64(clip.size.X)-.5||v>float64(clip.size.Y)-.5{return color.RGBA64{A:65535}}
+	for _, clip := range r.clips {
+		u, v := clip.at(float64(x), float64(y))
+		if u < -.5 || v < -.5 || u > float64(clip.size.X)-.5 || v > float64(clip.size.Y)-.5 {
+			return color.RGBA64{A: 65535}
+		}
 	}
 	sx := r.x0 + r.cos*float64(x) + r.sin*float64(y)
 	sy := r.y0 - r.sin*float64(x) + r.cos*float64(y)
@@ -149,7 +174,7 @@ func (r *rotatedRegion) RGBA64At(x, y int) color.RGBA64 {
 		return r.src.RGBA64At(i, j)
 	}
 	u, v := float32(sx-float64(i)), float32(sy-float64(j))
-	if r.kernel != nil {
+	if r.tile != nil {
 		return r.sample(i, j, u, v)
 	}
 	var sum pixel

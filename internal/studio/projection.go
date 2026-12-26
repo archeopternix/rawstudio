@@ -10,8 +10,8 @@ import (
 	"math"
 
 	filters "github.com/archeopternix/go-photofilters"
+	"github.com/archeopternix/go-photofilters/preview"
 	geo "github.com/archeopternix/rawstudio/filter/geometry/logic"
-	"github.com/archeopternix/rawstudio/internal/preview"
 )
 
 // Projection is immutable once published. Queued exports keep their own

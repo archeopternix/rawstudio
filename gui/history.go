@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/archeopternix/go-photofilters/preview"
 	yui "github.com/archeopternix/goyui"
-	"github.com/archeopternix/rawstudio/internal/preview"
 	"github.com/archeopternix/rawstudio/internal/studio"
 )
 
