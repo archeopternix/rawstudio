@@ -124,6 +124,10 @@ func (s *shell) loadDocument(req openRequest) {
 				return
 			}
 			d := result.doc
+			if s.auto != nil {
+				s.auto = nil
+				s.filter.Set("")
+			}
 			if d.exportOptions != nil {
 				s.filter.Set("")
 			}

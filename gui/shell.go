@@ -16,6 +16,9 @@ import (
 )
 
 type shell struct {
+	auto                                 *autoSession
+	presets                              studio.AutoPresets
+	presetPicker                         *yui.Region
 	projection                           *studio.Projection
 	pickingBalance                       bool
 	pcd                                  studio.PCDSettings
@@ -79,6 +82,13 @@ func Run(parent context.Context, cal *studio.Calibration, memory uint64, initial
 		first: yui.NewValue[image.Image](nil), second: yui.NewValue[image.Image](nil), output: yui.NewValue[image.Image](nil),
 		view: yui.NewValue(media.ViewportState{}), split: yui.NewValue(float32(.5)), comparing: yui.NewValue(true), loaded: yui.NewValue(false),
 		filename: yui.NewValue("Untitled"), details: yui.NewValue("Develop"), message: yui.NewValue("Ready")}
+	presets, err := studio.LoadAutoPresets()
+	if err != nil {
+		s.message.Set("Could not load Auto presets: " + err.Error())
+		log.Print(err)
+	} else {
+		s.presets = presets
+	}
 	s.exportStatus = yui.NewValue("")
 	s.pcd = colour
 	s.exports.post = s.post
@@ -108,7 +118,14 @@ func Run(parent context.Context, cal *studio.Calibration, memory uint64, initial
 			s.open(path)
 		}
 	})()
-	defer s.filter.SubscribeForever(func(string) {
+	defer s.filter.SubscribeForever(func(name string) {
+		if s.auto != nil && !s.committing && !s.loading {
+			if name != "Auto" {
+				s.filter.Set("Auto")
+				s.warning("Apply or cancel Auto before switching filters")
+			}
+			return
+		}
 		if s.railItems != nil && !s.exporting {
 			s.showError("Filters", s.railItems.Replace(s.filterButtons()))
 		}
@@ -138,6 +155,10 @@ func (s *shell) route() {
 		return
 	}
 	if !s.exporting {
+		if s.auto != nil {
+			s.warning("Apply or cancel Auto before exporting")
+			return
+		}
 		s.discard()
 		s.cropping = false
 	} else {
@@ -278,11 +299,12 @@ func (s *shell) actions() yui.Component {
 			}
 			items = append(items, yui.Box(yui.BoxStyle{Width: theme.Action, Height: theme.Action, Align: yui.Stretch}, yui.Tooltip(b, name, yui.TooltipOptions{})))
 			if name == "Reload" {
-				items = append(items, yui.Button("Auto").Secondary().EnabledWhen(s.loaded).OnClick(s.autoRestore))
+				s.presetPicker = yui.NewRegion(s.presetDropdown())
+				items = append(items, yui.Button("Auto").Secondary().EnabledWhen(s.loaded).OnClick(s.autoRestore), yui.Box(yui.BoxStyle{Width: 162, Height: theme.Action, Align: yui.Stretch}, s.presetPicker))
 			}
 		}
 	}
-	return bar(append(items, yui.Expanded(yui.Box(yui.BoxStyle{})), yui.Button("Preset").Icon(symbol("Down")).Disabled(true).Style(yui.ButtonStyle{IconSize: 14, Gap: 4, Height: theme.Action}),
+	return bar(append(items, yui.Expanded(yui.Box(yui.BoxStyle{})),
 		yui.Button("Export").Primary().Style(yui.ButtonStyle{Height: 32}).OnClick(s.route))...)
 }
 
@@ -326,6 +348,9 @@ func (s *shell) parameterContent() yui.Component {
 	}
 	if s.doc == nil {
 		return yui.Text("No image open").Muted()
+	}
+	if s.auto != nil {
+		return s.autoPanel()
 	}
 	for _, p := range panels {
 		if p.name == s.filter.Get() {

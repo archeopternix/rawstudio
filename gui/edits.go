@@ -16,6 +16,10 @@ func (s *shell) swapPreview(original, aligned, front *image.RGBA) {
 	if original == s.doc.draft.neutral {
 		scale *= float64(s.doc.view.neutral.Bounds().Dx()) / float64(original.Bounds().Dx())
 	}
+	s.swapPreviewAtScale(original, aligned, front, scale)
+}
+
+func (s *shell) swapPreviewAtScale(original, aligned, front *image.RGBA, scale float64) {
 	if v := s.view.Get(); v.Zoom > 0 && s.original != nil {
 		v.Zoom *= scale / s.ratio()
 		s.view.Set(v)
@@ -24,6 +28,13 @@ func (s *shell) swapPreview(original, aligned, front *image.RGBA) {
 	s.original, s.aligned, s.front = original, aligned, front
 }
 
+func (s *shell) cancelAuto() {
+	if s.auto == nil || s.busy || s.loading {
+		return
+	}
+	s.auto = nil
+	s.filter.Set("")
+}
 func (s *shell) discard() {
 	if s.loading || s.busy {
 		return
