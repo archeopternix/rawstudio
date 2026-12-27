@@ -18,6 +18,7 @@ type savedEdits struct {
 
 func (s *shell) saveEdits() {
 	path := s.doc.photo.Path + ".rawstudio.json"
+	sample := s.learningSample()
 	h := s.history
 	project := savedEdits{Size: s.doc.source.Image.Bounds().Size(), Sky: s.skyActive.Get()}
 	if h.cursor >= 0 {
@@ -43,7 +44,11 @@ func (s *shell) saveEdits() {
 		if err != nil {
 			return nil, err
 		}
-		return func() { s.dirty.Set(false); s.message.Set("Saved " + filepath.Base(path)) }, nil
+		return func() {
+			s.learn(sample)
+			s.dirty.Set(false)
+			s.message.Set("Saved " + filepath.Base(path))
+		}, nil
 	})
 }
 
@@ -70,8 +75,7 @@ func (s *shell) loadEdits() {
 				if err := step.Edit.Validate(); err != nil {
 					return nil, err
 				}
-				h.append(step.Name, step.Edit)
-				h.entries[h.cursor-1].Time = step.Time
+				h.appendEntry(step)
 			}
 			state, err := h.restore(ctx, d, h.cursor)
 			if err != nil {

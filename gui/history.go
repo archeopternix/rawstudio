@@ -15,6 +15,7 @@ import (
 const historyLimit = 500
 
 type historyEntry struct {
+	Auto bool `json:",omitempty"`
 	Name string
 	Time time.Time
 	Edit studio.Settings
@@ -91,10 +92,14 @@ func describeEdit(edit studio.Settings) string {
 	return strings.Join(parts, ", ")
 }
 func (h *editHistory) append(name string, edit studio.Settings) bool {
+	return h.appendEntry(historyEntry{Name: name, Time: time.Now(), Edit: edit})
+}
+
+func (h *editHistory) appendEntry(entry historyEntry) bool {
 	if h.cursor < 0 {
 		*h = editHistory{}
 	}
-	h.entries = append(h.entries[:h.cursor], historyEntry{Name: name, Time: time.Now(), Edit: edit})
+	h.entries = append(h.entries[:h.cursor], entry)
 	h.cursor++
 	overflow := h.cursor > historyLimit
 	if overflow {

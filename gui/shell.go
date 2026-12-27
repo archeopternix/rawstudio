@@ -17,6 +17,8 @@ import (
 )
 
 type shell struct {
+	preferences                                                  autoProfile
+	learned                                                      map[[32]byte]bool
 	skyActive, imageActive, hasMask                              yui.Value[bool]
 	sky                                                          studio.SkyMask
 	sample                                                       image.Rectangle

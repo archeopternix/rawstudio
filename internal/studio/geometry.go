@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"context"
 	"image"
 	"math"
 
@@ -65,4 +66,9 @@ func geometryRun(g *preview.Geometry, edits []Settings) (*preview.Geometry, int)
 		g = next
 	}
 	return g, len(edits)
+}
+
+// RenderGeometry aligns native noise samples with the current sky mask.
+func (base Base) RenderGeometry(ctx context.Context, spatial []Settings) (image.Image, error) {
+	return replay(ctx, base, spatial, nil, 0)
 }

@@ -14,13 +14,7 @@ func (s *shell) useProjection() {
 	}
 	photo, c := s.doc.photo, s.calibration
 	source := s.doc.source
-	var geometry []studio.Settings
-	for _, edit := range s.history.active() {
-		_, spatial := previewSettings(edit, false)
-		if !spatial.Crop.Empty() || len(spatial.Filters) > 0 {
-			geometry = append(geometry, spatial)
-		}
-	}
+	geometry := s.history.geometry()
 	s.runBusy(projectionActivity, func(ctx context.Context) (func(), error) {
 		p, err := photo.ProjectionFromBase(ctx, c, geometry, source)
 		if err != nil {
@@ -31,6 +25,17 @@ func (s *shell) useProjection() {
 			s.newCanvas()
 		}, nil
 	})
+}
+
+func (h *editHistory) geometry() []studio.Settings {
+	var geometry []studio.Settings
+	for _, edit := range h.active() {
+		_, spatial := previewSettings(edit, false)
+		if !spatial.Crop.Empty() || len(spatial.Filters) > 0 {
+			geometry = append(geometry, spatial)
+		}
+	}
+	return geometry
 }
 
 func (s *shell) clearProjection() {

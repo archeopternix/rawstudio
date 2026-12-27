@@ -30,6 +30,7 @@ type exportQueue struct {
 }
 
 type exportJob struct {
+	sample      *learningSample
 	path        string
 	photo       studio.Photo
 	calibration *studio.Calibration
@@ -79,7 +80,7 @@ func (s *shell) exportImage() {
 	}
 	s.exportFolder = o.Directory
 
-	job := &exportJob{path: path, photo: s.doc.photo, calibration: s.calibration, edits: edits, options: o}
+	job := &exportJob{sample: s.learningSample(), path: path, photo: s.doc.photo, calibration: s.calibration, edits: edits, options: o}
 	f.job = job
 	s.exports.jobs = append(s.exports.jobs, job)
 	f.notice.Set("Queued")
@@ -120,6 +121,10 @@ func (s *shell) finishExport(job *exportJob, err error) {
 	q.jobs[0] = nil
 	q.jobs = q.jobs[1:]
 	q.cancel = nil
+	if err == nil {
+		s.learn(job.sample)
+	}
+	job.sample = nil
 	result := "Saved " + job.path
 	if errors.Is(err, context.Canceled) {
 		result = "Export cancelled"
