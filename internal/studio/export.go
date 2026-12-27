@@ -105,7 +105,7 @@ func replay(ctx context.Context, base Base, edits []Settings, progress func(stri
 		// Earlier sharpening is part of the recorded history. Only a final
 		// sharpen should work at the requested output resolution.
 		edge := 0
-		if i == len(edits)-1 && edit.endsWithSharpen() {
+		if !parts.Active() && i == len(edits)-1 && edit.endsWithSharpen() {
 			edge = maxEdge
 		}
 		out, err := parts.advance(ctx, base, edit, edge)

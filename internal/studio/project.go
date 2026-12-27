@@ -39,8 +39,19 @@ func (s Settings) Validate() error {
 	if s.Mask != nil {
 		m := s.Mask
 		r := m.Raster
-		if r == nil || r.Rect.Min != (image.Point{}) || r.Rect.Empty() || r.Rect.Max.X > 512 || r.Rect.Max.Y > 512 || r.Stride != 2*r.Rect.Dx() || len(r.Pix) != r.Stride*r.Rect.Dy() || !inRange(m.Threshold, .1, 10) || s.RemoveMask {
+		if m.Mode < HorizonAuto || m.Mode > HorizonOff || !inRange(m.ManualY, 0, 1) {
+			return errors.New("invalid horizon mode or height")
+		}
+		if r == nil || r.Rect.Min != (image.Point{}) || r.Rect.Empty() || !validDimensions(r.Rect.Dx(), r.Rect.Dy()) || m.Feather < 0 || m.Feather > 10 || r.Stride != 2*r.Rect.Dx() || len(r.Pix) != r.Stride*r.Rect.Dy() || !inRange(m.Threshold, .1, MaxSkyThreshold) || s.RemoveMask {
 			return errors.New("invalid sky mask")
+		}
+		if len(m.Horizon) > 0 && len(m.Horizon) != r.Rect.Dx() {
+			return errors.New("invalid horizon width")
+		}
+		for _, y := range m.Horizon {
+			if y < 0 || y > r.Rect.Dy() {
+				return errors.New("invalid horizon height")
+			}
 		}
 		for _, v := range m.Sample {
 			if !inRange(v, 0, 1) {

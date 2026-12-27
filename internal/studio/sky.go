@@ -8,15 +8,36 @@ import (
 	"math"
 	"slices"
 
-	"github.com/archeopternix/go-photofilters/preview"
 	"golang.org/x/image/draw"
+)
+
+type HorizonMode int
+
+const (
+	HorizonAuto HorizonMode = iota
+	HorizonManual
+	HorizonOff
+)
+
+// Classification before optional feathering, indexed in native image coordinates.
+const (
+	SkyAccepted byte = iota
+	SkyBelowHorizon
+	SkyColorMismatch
+	SkyTooDark
+	SkyDisconnected
 )
 
 // Keep the detection raster immutable so zoom, replay and export use the same boundary.
 type SkyMask struct {
+	Mode      HorizonMode `json:",omitempty"`
+	ManualY   float64     `json:",omitempty"`
+	Horizon   []int       `json:",omitempty"`
+	Reasons   []byte      `json:"-"`
 	Sample    [4]float64
 	Threshold float64
 	Enclosed  bool
+	Feather   int
 	Raster    *image.Gray16
 	Coverage  float64
 	Warning   string
@@ -27,31 +48,41 @@ func (m SkyMask) Scale(b image.Rectangle) *image.Gray16 {
 		return m.Raster
 	}
 	dst := image.NewGray16(b)
-	draw.ApproxBiLinear.Scale(dst, b, m.Raster, m.Raster.Bounds(), draw.Src, nil)
+	scaler := draw.Scaler(draw.ApproxBiLinear)
+	if m.Feather == 0 {
+		scaler = draw.NearestNeighbor
+	}
+	scaler.Scale(dst, b, m.Raster, m.Raster.Bounds(), draw.Src, nil)
 	return dst
 }
 
-type lab [3]float64
+const MaxSkyThreshold = 15
 
-func cielab(c color.RGBA) lab {
-	linear := func(v byte) float64 {
-		x := float64(v) / 255
-		if x <= .04045 {
-			return x / 12.92
+// Relative luminance Y and CIE 1976 u',v' chromaticity in hundredths.
+type skyColor [3]float64
+
+var skyLinear = func() [65536]float64 {
+	var table [65536]float64
+	for i := range table {
+		x := float64(i) / 65535
+		table[i] = x / 12.92
+		if x > .04045 {
+			table[i] = math.Pow((x+.055)/1.055, 2.4)
 		}
-		return math.Pow((x+.055)/1.055, 2.4)
 	}
-	f := func(t float64) float64 {
-		if t > .008856 {
-			return math.Cbrt(t)
-		}
-		return 7.787*t + 16.0/116
+	return table
+}()
+
+func skyPixel(c color.RGBA64) skyColor {
+	r, g, b := skyLinear[c.R], skyLinear[c.G], skyLinear[c.B]
+	x := .4124564*r + .3575761*g + .1804375*b
+	y := .2126729*r + .7151522*g + .072175*b
+	z := .0193339*r + .119192*g + .9503041*b
+	denom := x + 15*y + 3*z
+	if denom == 0 {
+		return skyColor{}
 	}
-	r, g, b := linear(c.R), linear(c.G), linear(c.B)
-	x := f((.4124564*r + .3575761*g + .1804375*b) / .95047)
-	y := f(.2126729*r + .7151522*g + .072175*b)
-	z := f((.0193339*r + .119192*g + .9503041*b) / 1.08883)
-	return lab{116*y - 16, 500 * (x - y), 200 * (y - z)}
+	return skyColor{y, 400 * x / denom, 900 * y / denom}
 }
 
 func median(v []float64) float64 {
@@ -59,11 +90,16 @@ func median(v []float64) float64 {
 	return v[len(v)/2]
 }
 
+func (m *SkyMask) DetectEdits(ctx context.Context, base Base, edits []Settings) error {
+	src, err := replay(ctx, base, edits, nil, 0)
+	if err != nil {
+		return err
+	}
+	return m.Detect(ctx, src)
+}
+
 func (m *SkyMask) Detect(ctx context.Context, src image.Image) error {
 	size := src.Bounds().Size()
-	if edge := max(size.X, size.Y); edge > 512 {
-		size = image.Pt(max(1, size.X*512/edge), max(1, size.Y*512/edge))
-	}
 	w, h := size.X, size.Y
 	b := image.Rectangle{Max: size}
 	s := m.Sample
@@ -71,56 +107,100 @@ func (m *SkyMask) Detect(ctx context.Context, src image.Image) error {
 	if sample.Empty() {
 		return errors.New("select a sky sample first")
 	}
-	proxy, err := preview.Reduce(ctx, src, size)
-	if err != nil {
-		return err
+	if !validDimensions(w, h) {
+		return errors.New("invalid sky image size")
 	}
-	img := image.NewRGBA(b)
-	if err = proxy.Render(ctx, img, 0); err != nil {
-		return err
+	read := pixelReader(src)
+	origin := src.Bounds().Min
+	at := func(x, y int) skyColor { return skyPixel(read(origin.X+x, origin.Y+y)) }
+	var horizon []int
+	rejected := false
+	switch m.Mode {
+	case HorizonManual:
+		horizon = make([]int, w)
+		for x := range horizon {
+			horizon[x] = int(math.Round(m.ManualY * float64(h)))
+		}
+	case HorizonAuto:
+		light := make([]float32, w*h)
+		for y := range h {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			for x := range w {
+				c := read(origin.X+x, origin.Y+y)
+				luminance := .2126729*skyLinear[c.R] + .7151522*skyLinear[c.G] + .072175*skyLinear[c.B]
+				light[y*w+x] = float32(100 * math.Sqrt(luminance))
+			}
+		}
+		horizon = skyHorizon(ctx, light, w, h)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if horizon != nil && canopyBoundary(horizon, h, sample, at) {
+			horizon = nil
+			rejected = true
+		}
 	}
-	pixels := make([]lab, w*h)
-	var mean, variance lab
-	n := float64(sample.Dx() * sample.Dy())
-	for i := range pixels {
-		x, y := i%w, i/w
-		pixels[i] = cielab(img.RGBAAt(x, y))
-		if image.Pt(x, y).In(sample) {
-			for c, v := range pixels[i] {
-				mean[c] += v / n
+	m.Horizon = horizon
+	above := func(x, y int) bool { return horizon == nil || y < horizon[x] }
+	var mean, variance skyColor
+	var n float64
+	// Welford's algorithm avoids storing a full-resolution color image.
+	for y := sample.Min.Y; y < sample.Max.Y; y++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		for x := sample.Min.X; x < sample.Max.X; x++ {
+			if !above(x, y) {
+				continue
+			}
+			n++
+			for c, v := range at(x, y) {
+				d := v - mean[c]
+				mean[c] += d / n
+				variance[c] += d * (v - mean[c])
 			}
 		}
 	}
+	if n == 0 {
+		return errors.New("select sky above the detected horizon")
+	}
+	for c := range variance {
+		variance[c] /= n
+	}
 	// Estimate noise from median residuals on the flatter half of the sample.
 	var gradients []float64
-	var centers []int
-	for y := sample.Min.Y; y < sample.Max.Y; y++ {
-		for x := sample.Min.X; x < sample.Max.X; x++ {
-			i := y*w + x
-			for c, v := range pixels[i] {
-				d := v - mean[c]
-				variance[c] += d * d / n
+	var centers [][9]skyColor
+	// Bound temporary storage for median estimation on very large samples.
+	step := max(1, int(math.Ceil(math.Sqrt(n/32768))))
+	for y := sample.Min.Y + 1; y < sample.Max.Y-1; y += step {
+		for x := sample.Min.X + 1; x < sample.Max.X-1; x += step {
+			if !above(x-1, y+1) || !above(x, y+1) || !above(x+1, y+1) {
+				continue
 			}
-			if image.Pt(x, y).In(sample.Inset(1)) && sample.Dx() >= 3 && sample.Dy() >= 3 {
-				centers = append(centers, i)
-				gradients = append(gradients, math.Abs(pixels[i-1][0]-pixels[i+1][0])+math.Abs(pixels[i-w][0]-pixels[i+w][0]))
+			var a [9]skyColor
+			for k := range a {
+				a[k] = at(x+k%3-1, y+k/3-1)
 			}
+			centers = append(centers, a)
+			gradients = append(gradients, math.Abs(a[3][0]-a[5][0])+math.Abs(a[1][0]-a[7][0]))
 		}
 	}
 	m.Warning = ""
 	if len(centers) > 0 {
 		limit := median(slices.Clone(gradients))
-		for c := range variance {
+		for c := 1; c <= 2; c++ {
 			var residual []float64
-			for j, i := range centers {
+			for j, windowColors := range centers {
 				if gradients[j] > limit {
 					continue
 				}
 				var window [9]float64
 				for k := range window {
-					window[k] = pixels[i+(k/3-1)*w+k%3-1][c]
+					window[k] = windowColors[k][c]
 				}
-				residual = append(residual, math.Abs(pixels[i][c]-median(window[:])))
+				residual = append(residual, math.Abs(windowColors[4][c]-median(window[:])))
 			}
 			floor := 2 * 1.4826 * median(residual)
 			if floor*floor > variance[c] {
@@ -135,115 +215,195 @@ func (m *SkyMask) Detect(ctx context.Context, src image.Image) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	horizon := skyHorizon(pixels, w, h)
-	// The user's sample takes precedence over a possible dark ridge.
-	for x := sample.Min.X; horizon != nil && x < sample.Max.X; x++ {
-		if horizon[x] < sample.Max.Y {
-			horizon = nil
+	// Clamp the measured spread so flat samples tolerate sensor noise and
+	// heterogeneous samples cannot make the threshold unbounded.
+	uScale := .6 / min(1.0, max(.25, variance[1]))
+	vScale := 1 / min(1.0, max(.25, variance[2]))
+	// Reject deep shadows even when their chromaticity matches the sample.
+	minLight := max(.01, .22*mean[0])
+	reasons := make([]byte, w*h)
+	for y := range h {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-	}
-	similar := make([]bool, len(pixels))
-	selected := make([]bool, len(pixels))
-	var queue []int
-	for i, p := range pixels {
-		x, y := i%w, i/w
-		radius := m.Threshold
-		if y*5 >= 2*h {
-			radius *= .7
-		}
-		var dist float64
-		for c, weight := range (lab{.6, .3, 1}) {
-			d := p[c] - mean[c]
-			dist += weight * d * d / max(variance[c], 1e-4)
-		}
-		if dist > radius*radius || horizon != nil && y >= horizon[x] {
-			continue
-		}
-		similar[i] = true
-		if m.Enclosed || image.Pt(x, y).In(sample) {
-			selected[i] = true
-			queue = append(queue, i)
-		}
-	}
-	if !m.Enclosed {
-		for j := 0; j < len(queue); j++ {
-			i := queue[j]
-			for y := max(0, i/w-1); y <= min(h-1, i/w+1); y++ {
-				for x := max(0, i%w-1); x <= min(w-1, i%w+1); x++ {
-					k := y*w + x
-					if similar[k] && !selected[k] {
-						selected[k] = true
-						queue = append(queue, k)
-					}
-				}
+		for x := range w {
+			i := y*w + x
+			if !above(x, y) {
+				reasons[i] = SkyBelowHorizon
+				continue
 			}
-		}
-	}
-	if len(queue) == 0 {
-		return errors.New("no sky matched the sample")
-	}
-	// Close small gaps, then soften the boundary with a three-pixel box filter.
-	for _, dilate := range []bool{true, false} {
-		for _, stride := range []int{1, w} {
-			next := make([]bool, len(selected))
-			for i := range selected {
-				pos, length := i%w, w
-				if stride == w {
-					pos, length = i/w, h
-				}
-				next[i] = !dilate
-				for j := max(-3, -pos); j <= min(3, length-1-pos); j++ {
-					if selected[i+j*stride] == dilate {
-						next[i] = dilate
-						break
-					}
-				}
+			p := at(x, y)
+			if p[0] < minLight {
+				reasons[i] = SkyTooDark
+				continue
 			}
-			selected = next
+			du, dv := p[1]-mean[1], p[2]-mean[2]
+			reasons[i] = SkyColorMismatch
+			if uScale*du*du+vScale*dv*dv <= m.Threshold*m.Threshold {
+				reasons[i] = SkyDisconnected
+			}
 		}
 	}
 	mask := image.NewGray16(b)
-	var sum float64
-	for i := range selected {
+	count := 0
+	var queue []int32
+	selectPixel := func(i int) {
+		reasons[i] = SkyAccepted
+		mask.Pix[2*i], mask.Pix[2*i+1] = 255, 255
+		count++
+		if !m.Enclosed {
+			queue = append(queue, int32(i))
+		}
+	}
+	for i, reason := range reasons {
+		if reason != SkyDisconnected {
+			continue
+		}
 		x, y := i%w, i/w
-		count, total := 0, 0
-		for yy := max(0, y-1); yy <= min(h-1, y+1); yy++ {
-			for xx := max(0, x-1); xx <= min(w-1, x+1); xx++ {
-				total++
-				if selected[yy*w+xx] {
-					count++
+
+		if m.Enclosed || image.Pt(x, y).In(sample) {
+			selectPixel(i)
+		}
+	}
+	if count == 0 {
+		return errors.New("no sky matched the sample")
+	}
+	for len(queue) > 0 {
+		if len(queue)%4096 == 0 && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		last := len(queue) - 1
+		i := int(queue[last])
+		queue = queue[:last]
+		for y := max(0, i/w-1); y <= min(h-1, i/w+1); y++ {
+			for x := max(0, i%w-1); x <= min(w-1, i%w+1); x++ {
+				k := y*w + x
+				if reasons[k] == SkyDisconnected {
+					selectPixel(k)
 				}
 			}
 		}
-		mask.SetGray16(x, y, color.Gray16{Y: uint16(65535 * count / total)})
-		sum += float64(count) / float64(total)
 	}
+	m.Reasons = reasons
 	m.Raster = mask
-	m.Coverage = sum / float64(len(selected))
+	if m.Feather > 0 {
+		// Sliding sums in source pixels, with clipped windows at image edges.
+		for _, vertical := range []bool{false, true} {
+			dst := image.NewGray16(b)
+			length, lines := w, h
+			if vertical {
+				length, lines = h, w
+			}
+			for line := range lines {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				point := func(j int) (int, int) {
+					if vertical {
+						return line, j
+					}
+					return j, line
+				}
+				value := func(j int) int { return int(m.Raster.Gray16At(point(j)).Y) }
+				sum := 0
+				for j := -m.Feather; j < length; j++ {
+					if add := j + m.Feather; add < length {
+						sum += value(add)
+					}
+					if j < 0 {
+						continue
+					}
+					if sub := j - m.Feather - 1; sub >= 0 {
+						sum -= value(sub)
+					}
+					width := min(length-1, j+m.Feather) - max(0, j-m.Feather) + 1
+					x, y := point(j)
+					if !above(x, y) {
+						continue
+					}
+					dst.SetGray16(x, y, color.Gray16{Y: uint16(sum / width)})
+				}
+			}
+			m.Raster = dst
+		}
+	}
+	m.Coverage = float64(count) / float64(w*h)
 	if m.Warning == "" {
 		switch {
 		case m.Coverage < .03:
 			m.Warning = "Small sky area"
 		case m.Coverage > .6:
 			m.Warning = "Large sky area"
-		case horizon == nil:
-			m.Warning = "No clear horizon"
+		}
+	}
+	if horizon == nil && m.Mode == HorizonAuto {
+		if m.Warning != "" {
+			m.Warning += ". "
+		}
+		if rejected {
+			m.Warning += "Foliage boundary ignored"
+		} else {
+			m.Warning += "No clear horizon"
 		}
 	}
 	return ctx.Err()
 }
 
+// A canopy has repeated light/dark transitions with sky-colored openings
+// underneath. A single dark ridge over a bright surface is insufficient.
+func canopyBoundary(line []int, h int, sample image.Rectangle, at func(int, int) skyColor) bool {
+	var ref skyColor
+	n := 0
+	step := max(1, sample.Dx()/16)
+	for y := sample.Min.Y; y < sample.Max.Y; y += max(1, sample.Dy()/16) {
+		for x := sample.Min.X; x < sample.Max.X; x += step {
+			p := at(x, y)
+			for c := range ref {
+				ref[c] += p[c]
+			}
+			n++
+		}
+	}
+	for c := range ref {
+		ref[c] /= float64(n)
+	}
+	complexColumns := 0
+	depth := min(96, max(16, h/20))
+	for x, start := range line {
+		changes, gaps := 0, 0
+		dark := false
+		for y := start + 1; y < min(h, start+depth); y++ {
+			p := at(x, y)
+			shadow := p[0] < ref[0]*.35
+			if shadow != dark {
+				changes++
+				dark = shadow
+			}
+			du, dv := p[1]-ref[1], p[2]-ref[2]
+			if !shadow && .6*du*du+dv*dv <= 9 {
+				gaps++
+			}
+		}
+		if changes >= 4 && gaps*5 >= depth {
+			complexColumns++
+		}
+	}
+	return complexColumns*8 >= len(line)
+}
+
 // Track a narrow dark ridge, penalizing steep jumps and rejecting long gaps.
-func skyHorizon(p []lab, w, h int) []int {
-	rows := h * 2 / 5
+func skyHorizon(ctx context.Context, p []float32, w, rows int) []int {
 	if rows < 9 || w < 5 {
 		return nil
 	}
-	score := make([]float64, w*rows)
-	prev := make([]int, w*rows)
-	strength := make([]float64, w*rows)
+	score, next := make([]float64, rows), make([]float64, rows)
+	prev := make([]int8, w*rows)
+	weak := make([]bool, w*rows)
 	best := 3
 	for x := 0; x < w; x++ {
+		if ctx.Err() != nil {
+			return nil
+		}
 		best = 3
 		for y := 3; y < rows-3; y++ {
 			i := y*w + x
@@ -251,27 +411,27 @@ func skyHorizon(p []lab, w, h int) []int {
 			for j := range v {
 				k := y*w + min(w-1, max(0, x+j-2))
 				for d := 1; d <= 3; d++ {
-					v[j] += (p[k-d*w][0] + p[k+d*w][0] - 2*p[k][0]) / 3
+					v[j] += float64(p[k-d*w]+p[k+d*w]-2*p[k]) / 3
 				}
 			}
-			strength[i] = median(v[:])
-			if x > 0 {
-				score[i] = math.Inf(-1)
-				for z := max(3, y-3); z <= min(rows-4, y+3); z++ {
-					a := score[z*w+x-1] - 2*math.Abs(float64(z-y))
-					if a > score[i] {
-						score[i] = a
-						prev[i] = z
-					}
+			strength := median(v[:])
+			weak[i] = strength < 3
+			next[y] = score[y]
+			for z := max(3, y-3); z <= min(rows-4, y+3); z++ {
+				a := score[z] - 2*math.Abs(float64(z-y))
+				if a > next[y] {
+					next[y] = a
+					prev[i] = int8(z - y)
 				}
 			}
-			score[i] += strength[i]
-			if score[i] > score[best*w+x] {
+			next[y] += strength
+			if next[y] > next[best] {
 				best = y
 			}
 		}
+		score, next = next, score
 	}
-	if score[best*w+w-1] < float64(w)*6 {
+	if score[best] < float64(w)*6 {
 		return nil
 	}
 	line := make([]int, w)
@@ -279,7 +439,7 @@ func skyHorizon(p []lab, w, h int) []int {
 	for x := w - 1; x >= 0; x-- {
 		line[x] = best
 		i := best*w + x
-		if strength[i] < 3 {
+		if weak[i] {
 			gap++
 			if gap*10 > w {
 				return nil
@@ -287,7 +447,7 @@ func skyHorizon(p []lab, w, h int) []int {
 		} else {
 			gap = 0
 		}
-		best = prev[i]
+		best += int(prev[i])
 	}
 	return line
 }

@@ -141,6 +141,9 @@ func (s *shell) viewer() yui.Component {
 		return yui.Expanded(yui.Box(yui.BoxStyle{Horizontal: true}, yui.Expanded(yui.Box(yui.BoxStyle{})),
 			yui.Text(text).Size(11).Bold().Helper(), yui.Expanded(yui.Box(yui.BoxStyle{}))))
 	}
+	if s.placingHorizon {
+		opts.OnPick = s.placeHorizon
+	}
 	before := "BEFORE"
 	if s.useSource() {
 		before = "ORIGINAL"
@@ -148,13 +151,17 @@ func (s *shell) viewer() yui.Component {
 	title := "ENHANCED"
 	if s.selecting {
 		title = "DRAG TO SAMPLE SKY"
+	} else if s.placingHorizon {
+		title = "CLICK TO PLACE HORIZON"
+	} else if s.showReasons {
+		title = "SKY CLASSIFICATION"
 	} else if s.overlay {
 		title = "SKY MASK"
 	}
 	labels := []yui.Component{label(title)}
 	if s.showOnlySource() {
 		labels = []yui.Component{label("ORIGINAL")}
-	} else if s.side.Get() || s.comparing.Get() && !s.cropping && !s.selecting && !s.overlay {
+	} else if s.side.Get() || s.comparing.Get() && !s.cropping && !s.skyPreview() {
 		labels = []yui.Component{label(before), label(title)}
 	}
 	content := framedViewport(s.first, opts)
@@ -240,15 +247,15 @@ func (s *shell) publish() {
 	if s.native != nil {
 		first = s.native.front
 	}
-	if s.overlay && s.sky.Raster != nil && !s.showOnlySource() {
-		first = skyOverlay(first, s.sky)
+	if s.skyPreview() && !s.selecting && !s.showOnlySource() {
+		first = s.skyOverlay(first)
 	}
 	if s.showOnlySource() {
 		first = s.doc.pristine
 		if s.native != nil {
 			first = s.native.pristine
 		}
-	} else if s.comparing.Get() && !s.cropping && !s.selecting && !s.overlay {
+	} else if s.comparing.Get() && !s.cropping && !s.skyPreview() {
 		first, second = s.reference(true), first
 	}
 	if s.loading {

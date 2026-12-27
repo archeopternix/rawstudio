@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
-	"io"
 	"os"
 	"path/filepath"
 )
@@ -58,7 +57,7 @@ func (s *shell) loadEdits() {
 			}
 			defer f.Close()
 			var project savedEdits
-			dec := json.NewDecoder(io.LimitReader(f, 128<<20))
+			dec := json.NewDecoder(f)
 			dec.DisallowUnknownFields()
 			if err = dec.Decode(&project); err != nil {
 				return nil, err

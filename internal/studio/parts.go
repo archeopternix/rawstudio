@@ -106,7 +106,7 @@ func (p *Parts) advance(ctx context.Context, base Base, edit Settings, edge int)
 	}
 	var err error
 	if spatial {
-		b := p.Image.Bounds()
+		b := image.Rectangle{Max: base.Size}
 		same := p.Image == p.Sky
 		p.Image, err = apply(p.Image)
 		if err != nil {
@@ -129,8 +129,17 @@ func (p *Parts) advance(ctx context.Context, base Base, edit Settings, edge int)
 		draw.Draw(mask, mask.Bounds(), transformed, r.Min, draw.Src)
 		p.Mask.Raster = mask
 		p.Mask.Sample = [4]float64{}
+		p.Mask.Horizon, p.Mask.Reasons = nil, nil
+		p.Mask.Mode, p.Mask.ManualY = HorizonAuto, 0
 		var total float64
 		for i := 0; i < len(mask.Pix); i += 2 {
+			if p.Mask.Feather == 0 {
+				v := byte(0)
+				if mask.Pix[i] >= 128 {
+					v = 255
+				}
+				mask.Pix[i], mask.Pix[i+1] = v, v
+			}
 			total += float64(mask.Pix[i])*256 + float64(mask.Pix[i+1])
 		}
 		p.Mask.Coverage = total * 2 / float64(len(mask.Pix)) / 65535
@@ -140,14 +149,14 @@ func (p *Parts) advance(ctx context.Context, base Base, edit Settings, edge int)
 			active, other = other, active
 		}
 		if len(edit.Filters) > 0 {
-			*active, err = apply(*active)
+			*active, err = p.filterPart(ctx, *active, edit.Sky, edit.Filters, apply)
 		}
 		if err != nil {
 			return nil, err
 		}
 		if len(edit.Other) > 0 {
-			edit = Settings{Filters: edit.Other}
-			*other, err = apply(*other)
+			edit = Settings{Filters: edit.Other, Sky: !edit.Sky}
+			*other, err = p.filterPart(ctx, *other, edit.Sky, edit.Filters, apply)
 			if err != nil {
 				return nil, err
 			}
@@ -160,4 +169,84 @@ func (p *Parts) advance(ctx context.Context, base Base, edit Settings, edge int)
 		}
 	}
 	return p.Image, nil
+}
+
+// Extend the active side across its boundary before neighborhood filtering.
+// Copy back only pixels that actually contribute to this part, so later
+// mask changes never expose the temporary padding.
+func (p Parts) filterPart(ctx context.Context, src image.Image, sky bool, steps []Adjustment, apply func(image.Image) (image.Image, error)) (image.Image, error) {
+	for _, a := range steps {
+		switch a.Type {
+		case "sharpen", "clarity", "texture", "dehaze", "noise", "chroma_denoise", "clahe", "shadows", "highlights":
+		default:
+			continue
+		}
+		b := src.Bounds()
+		mask := p.Mask.Scale(b)
+		w, h := b.Dx(), b.Dy()
+		inside := func(i int) bool {
+			if sky {
+				return mask.Pix[2*i] != 0 || mask.Pix[2*i+1] != 0
+			}
+			return mask.Pix[2*i] != 255 || mask.Pix[2*i+1] != 255
+		}
+		padded := image.NewNRGBA64(b)
+		draw.Draw(padded, b, src, b.Min, draw.Src)
+		filled := make([]bool, w*h)
+		var front, next []int32
+		for i := range filled {
+			filled[i] = inside(i)
+		}
+		for i, ok := range filled {
+			if !ok {
+				continue
+			}
+			x := i % w
+			if x > 0 && !filled[i-1] || x < w-1 && !filled[i+1] || i >= w && !filled[i-w] || i+w < len(filled) && !filled[i+w] {
+				front = append(front, int32(i))
+			}
+		}
+		if len(front) == 0 {
+			return apply(src)
+		}
+		for len(front) > 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			for _, idx := range front {
+				i := int(idx)
+				x := i % w
+				for _, j := range [...]int{i - w, i + w, i - 1, i + 1} {
+					if j < 0 || j >= len(filled) || filled[j] || w > 1 && (j == i-1 && x == 0 || j == i+1 && x == w-1) {
+						continue
+					}
+					copy(padded.Pix[8*j:8*j+8], padded.Pix[8*i:8*i+8])
+					filled[j] = true
+					next = append(next, int32(j))
+				}
+			}
+			front, next = next, front[:0]
+		}
+		result, err := apply(padded)
+		if err != nil {
+			return nil, err
+		}
+		dst := result.(draw.Image)
+		for y := range h {
+			for x := 0; x < w; {
+				if inside(y*w + x) {
+					x++
+					continue
+				}
+				start := x
+				for x < w && !inside(y*w+x) {
+					x++
+				}
+				r := image.Rect(start, y, x, y+1)
+				draw.Draw(dst, r.Add(dst.Bounds().Min), src, r.Min.Add(b.Min), draw.Src)
+			}
+		}
+		return dst, nil
+	}
+	return apply(src)
 }

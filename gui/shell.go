@@ -17,33 +17,33 @@ import (
 )
 
 type shell struct {
-	skyActive, imageActive, hasMask      yui.Value[bool]
-	sky                                  studio.SkyMask
-	sample                               image.Rectangle
-	selecting, overlay                   bool
-	other                                studio.Settings
-	projection                           *studio.Projection
-	pickingBalance                       bool
-	exports                              exportQueue
-	queueControls                        *yui.Region
-	exportStatus                         yui.Value[string]
-	exportProgress                       yui.Value[float64]
-	exportFolder                         string
-	proxyScale                           float64
-	app                                  *yui.App
-	ctx                                  context.Context
-	calibration                          *studio.Calibration
-	doc                                  *document
-	loading, closing, confirming, bypass bool
-	generation                           uint64
-	cancel                               context.CancelFunc
-	jobs                                 chan work
-	done                                 chan struct{}
-	resizeTimer                          *time.Timer
-	endActivity                          func()
-	committing, dragging, previewed      bool
-	showSource                           yui.Value[bool]
-	native                               *inspection
+	skyActive, imageActive, hasMask                              yui.Value[bool]
+	sky                                                          studio.SkyMask
+	sample                                                       image.Rectangle
+	selecting, overlay, showHorizon, showReasons, placingHorizon bool
+	other                                                        studio.Settings
+	projection                                                   *studio.Projection
+	pickingBalance                                               bool
+	exports                                                      exportQueue
+	queueControls                                                *yui.Region
+	exportStatus                                                 yui.Value[string]
+	exportProgress                                               yui.Value[float64]
+	exportFolder                                                 string
+	proxyScale                                                   float64
+	app                                                          *yui.App
+	ctx                                                          context.Context
+	calibration                                                  *studio.Calibration
+	doc                                                          *document
+	loading, closing, confirming, bypass                         bool
+	generation                                                   uint64
+	cancel                                                       context.CancelFunc
+	jobs                                                         chan work
+	done                                                         chan struct{}
+	resizeTimer                                                  *time.Timer
+	endActivity                                                  func()
+	committing, dragging, previewed                              bool
+	showSource                                                   yui.Value[bool]
+	native                                                       *inspection
 
 	front  *image.RGBA
 	window image.Point
@@ -255,7 +255,7 @@ func (s *shell) actions() yui.Component {
 				})
 			case "Image", "Sky":
 				sky := name == "Sky"
-				b.Style(yui.ButtonStyle{Height: theme.Action, IconSize: theme.Icon, IconOnly: true, FullColor: sky}).OnClick(func() { s.selectPart(sky) })
+				b.OnClick(func() { s.selectPart(sky) })
 				if sky {
 					b.Selected(s.skyActive).EnabledWhen(s.hasMask)
 				} else {
@@ -308,7 +308,7 @@ func (s *shell) filterButtons() yui.Component {
 	for _, f := range panels {
 		selected := yui.NewValue(s.filter.Get() == f.name)
 		b := yui.Button(f.short).Secondary().Icon(symbol(f.short)).Selected(selected).
-			Style(yui.ButtonStyle{Height: 56, Above: true, FullColor: f.name == "Sky", IconSize: 20, Gap: 4, LabelSize: 9}).
+			Style(yui.ButtonStyle{Height: 56, Above: true, IconSize: 20, Gap: 4, LabelSize: 9}).
 			OnClick(func() { s.filter.Set(f.name) })
 		items = append(items, yui.Tooltip(b, f.name, yui.TooltipOptions{}))
 	}
