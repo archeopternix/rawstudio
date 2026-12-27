@@ -13,7 +13,7 @@ type Panel struct{}
 func (Panel) Panel(e api.Editor) yui.Component {
 	params := logic.Filter{}.Parameters()
 	a := e.Step("creative_vignette")
-	c := filters.CreativeVignette{Midpoint: 50}
+	c := filters.CreativeVignette{}
 	if a.Vignette != nil {
 		c = *a.Vignette
 	}
@@ -25,7 +25,7 @@ func (Panel) Panel(e api.Editor) yui.Component {
 	}
 	var items []yui.Component
 	items = controls.Fields(e, params[:2]...)
-	items = append(items, controls.Percent("Creative vignette", &c.Amount, -100, 0, change), controls.Percent("Midpoint", &c.Midpoint, 0, 50, change))
+	items = append(items, controls.Percent("Creative vignette", &c.Amount, -100, 0, change))
 	items = append(items, controls.Fields(e, params[3])...)
 	return controls.WithReset(e, params, items)
 }

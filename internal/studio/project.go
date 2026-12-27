@@ -73,7 +73,12 @@ func (s Settings) Validate() error {
 			return fmt.Errorf("duplicate filter %q", step.Type)
 		}
 		seen[step.Type] = true
-		if op, ok := filter.Lookup(step.Type); ok && op.Valid(step) {
+		op, ok := filter.Lookup(step.Type)
+		// Replay exposure steps recorded before the editor was limited to ±1 EV.
+		if step.Type == "exposure" {
+			op.Min, op.Max = -5, 5
+		}
+		if ok && op.Valid(step) {
 			continue
 		}
 		return fmt.Errorf("invalid filter setting for %q", step.Type)

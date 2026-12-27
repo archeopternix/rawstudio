@@ -56,6 +56,8 @@ func (s *shell) bindKeys() {
 		}})
 	}
 	s.app.BindShortcuts(yui.Shortcut{Key: "O", Ctrl: true, Press: s.choose})
+	key("S", true, s.saveEdits)
+	key("L", true, s.loadEdits)
 	key("Z", true, s.undo)
 	key("Y", true, s.redo)
 	s.app.BindShortcuts(yui.Shortcut{Key: "Z", Ctrl: true, Shift: true, Press: s.redo}, yui.Shortcut{Key: "Escape", Press: s.cancelExport})

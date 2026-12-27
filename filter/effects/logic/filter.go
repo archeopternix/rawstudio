@@ -23,7 +23,10 @@ func (Filter) Build(a api.Adjustment, frame image.Rectangle) (filters.Filter, er
 		if a.Vignette == nil {
 			return nil, nil
 		}
-		return *a.Vignette, nil
+		if err := a.Vignette.Validate(); err != nil {
+			return nil, err
+		}
+		return &Vignette{Amount: a.Vignette.Amount}, nil
 	case "grain":
 		if a.Amount == 0 {
 			return nil, nil
@@ -35,9 +38,7 @@ func (Filter) Build(a api.Adjustment, frame image.Rectangle) (filters.Filter, er
 		}
 		return filters.NewFilmFade()
 	case "vignette":
-		cfg := filters.DefaultVignetteConfig()
-		cfg.AnalysisRegion = frame
-		return filters.NewVignette(cfg)
+		return &Vignette{Correct: true, Frame: frame}, nil
 	}
 	return nil, fmt.Errorf("unknown Effects operation %q", a.Type)
 }

@@ -15,7 +15,7 @@ func Fields(e api.Editor, params ...api.Parameter) []yui.Component {
 			items = append(items, yui.CheckboxWith(p.Label, yui.NewValue(a.Enabled), yui.CheckboxOptions{OnChange: func(v bool) { a.Enabled = v; e.Change(true) }}))
 			continue
 		}
-		if p.Max == 1 && p.Min >= -1 && p.Default.Amount == 0 {
+		if a.Type != "exposure" && p.Max == 1 && p.Min >= -1 && p.Default.Amount == 0 {
 			v := yui.NewValue(float32(a.Amount * 100))
 			items = append(items, GradientSlider(p.Label, "%+d", v, float32(p.Min*100), 100, 1, 0, 0x444444, 0xffffff, func(final bool) {
 				a.Amount = float64(v.Get()) / 100

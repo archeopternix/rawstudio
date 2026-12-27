@@ -18,7 +18,7 @@ func AutoTune(ctx context.Context, src *image.RGBA) (map[string]float64, string)
 	if !estimate.Applicable {
 		return nil, "Auto Tune found too little tonal detail. No changes made."
 	}
-	values := map[string]float64{"exposure": estimate.Exposure, "contrast": estimate.Contrast, "shadows": estimate.Shadows, "highlights": estimate.Highlights}
+	values := map[string]float64{"exposure": min(1, max(-1, estimate.Exposure)), "contrast": estimate.Contrast, "shadows": estimate.Shadows, "highlights": estimate.Highlights}
 	changed := false
 	for id, v := range values {
 		if v > 0 && v < .025 {

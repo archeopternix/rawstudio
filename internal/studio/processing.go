@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/archeopternix/go-photofilters/preview"
 	registry "github.com/archeopternix/rawstudio/filter"
+	effects "github.com/archeopternix/rawstudio/filter/effects/logic"
 	geo "github.com/archeopternix/rawstudio/filter/geometry/logic"
 	"image"
 	_ "image/png"
@@ -218,7 +219,7 @@ func (p Photo) development(c *Calibration, final bool) (rawdevelop.Options, erro
 }
 
 func Render(ctx context.Context, base Base, settings Settings) (image.Image, []filters.Diagnostics, error) {
-	return render(ctx, base, settings, 0)
+	return render(ctx, base, settings, 0, nil)
 }
 
 func (s Settings) endsWithSharpen() bool {
@@ -231,7 +232,7 @@ func (s Settings) endsWithSharpen() bool {
 	return false
 }
 
-func render(ctx context.Context, base Base, settings Settings, maxEdge int) (image.Image, []filters.Diagnostics, error) {
+func render(ctx context.Context, base Base, settings Settings, maxEdge int, mask *SkyMask) (image.Image, []filters.Diagnostics, error) {
 	if err := settings.Validate(); err != nil {
 		return nil, nil, err
 	}
@@ -305,6 +306,14 @@ func render(ctx context.Context, base Base, settings Settings, maxEdge int) (ima
 	}
 	if maxEdge > 0 {
 		steps = append(steps, filters.Resize(maxEdge))
+	}
+	if mask != nil {
+		for _, step := range steps {
+			if v, ok := step.(*effects.Vignette); ok {
+				v.Mask = mask.Scale(base.Image.Bounds())
+				v.Sky = settings.Sky
+			}
+		}
 	}
 	pipeline, err := filters.NewPipeline(steps...)
 	if err != nil {

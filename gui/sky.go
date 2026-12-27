@@ -230,10 +230,7 @@ func (s *shell) skyPanel() yui.Component {
 		yui.CheckboxWith("Include enclosed sky areas", yui.NewValue(s.sky.Enclosed), yui.CheckboxOptions{OnChange: func(v bool) { s.sky.Enclosed = v; recalc() }}),
 		yui.SliderWithOptions("Feather width (px)", 0, 10, 1, yui.NewValue(float32(s.sky.Feather)), yui.SliderOptions{Wheel: true, OnEnd: feather, OnCancel: feather, OnChange: func(v float32) { s.sky.Feather = int(v) }}),
 		yui.Button("Apply mask").Primary().Disabled(!changed || s.selecting).OnClick(func() { s.commitMask(false) }),
-		yui.Button("Remove mask").Secondary().Disabled(!s.hasMask.Get()).OnClick(func() { s.commitMask(true) }),
-		yui.Separator(),
-		yui.Button("Save edits").OnClick(s.saveEdits),
-		yui.Button("Load edits").OnClick(s.loadEdits))
+		yui.Button("Remove mask").Secondary().Disabled(!s.hasMask.Get()).OnClick(func() { s.commitMask(true) }))
 }
 
 func (s *shell) calculateSky() { s.detectSky(true) }

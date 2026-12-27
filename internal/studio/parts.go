@@ -91,7 +91,7 @@ func (p *Parts) advance(ctx context.Context, base Base, edit Settings, edge int)
 		return out, nil
 	}
 	if !p.Active() {
-		out, _, err := render(ctx, base, edit, edge)
+		out, _, err := render(ctx, base, edit, edge, nil)
 		return out, err
 	}
 	spatial := !edit.Crop.Empty()
@@ -101,7 +101,7 @@ func (p *Parts) advance(ctx context.Context, base Base, edit Settings, edge int)
 	}
 	apply := func(src image.Image) (image.Image, error) {
 		base.Image = src
-		out, _, err := render(ctx, base, edit, edge)
+		out, _, err := render(ctx, base, edit, edge, &p.Mask)
 		return out, err
 	}
 	var err error

@@ -77,6 +77,7 @@ func restoreFrame(ctx context.Context, f frameState, area image.Point, noise fil
 	}
 	cfg := filters.DefaultRestorationConfig()
 	cfg.ExcludeFrame = false
+	cfg.MaxExposureEV = 1
 	global, err := filters.NewRestoration(cfg)
 	if err != nil {
 		return f, nil, "", err

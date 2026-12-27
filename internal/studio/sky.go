@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/archeopternix/rawstudio/internal/srgb"
 	"golang.org/x/image/draw"
 )
 
@@ -61,20 +62,8 @@ const MaxSkyThreshold = 15
 // Relative luminance Y and CIE 1976 u',v' chromaticity in hundredths.
 type skyColor [3]float64
 
-var skyLinear = func() [65536]float64 {
-	var table [65536]float64
-	for i := range table {
-		x := float64(i) / 65535
-		table[i] = x / 12.92
-		if x > .04045 {
-			table[i] = math.Pow((x+.055)/1.055, 2.4)
-		}
-	}
-	return table
-}()
-
 func skyPixel(c color.RGBA64) skyColor {
-	r, g, b := skyLinear[c.R], skyLinear[c.G], skyLinear[c.B]
+	r, g, b := srgb.Linear(c.R), srgb.Linear(c.G), srgb.Linear(c.B)
 	x := .4124564*r + .3575761*g + .1804375*b
 	y := .2126729*r + .7151522*g + .072175*b
 	z := .0193339*r + .119192*g + .9503041*b
@@ -129,7 +118,7 @@ func (m *SkyMask) Detect(ctx context.Context, src image.Image) error {
 			}
 			for x := range w {
 				c := read(origin.X+x, origin.Y+y)
-				luminance := .2126729*skyLinear[c.R] + .7151522*skyLinear[c.G] + .072175*skyLinear[c.B]
+				luminance := .2126729*srgb.Linear(c.R) + .7151522*srgb.Linear(c.G) + .072175*srgb.Linear(c.B)
 				light[y*w+x] = float32(100 * math.Sqrt(luminance))
 			}
 		}
