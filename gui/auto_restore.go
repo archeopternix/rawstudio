@@ -18,14 +18,15 @@ func (s *shell) autoRestore() {
 	if d == nil || s.busy || s.loading || s.confirming || s.exporting {
 		return
 	}
-	if pending, _ := previewSettings(s.settings, false); len(pending.Filters) > 0 || !pending.Crop.Empty() {
+	if pending, _ := s.pending(); len(pending.Filters)+len(pending.Other) > 0 || !pending.Crop.Empty() {
 		s.warning("Apply or discard the current adjustment before Auto")
 		return
 	}
-	start := frameState{d.view.neutral, d.aligned, d.size, d.geometry}
+	start := frameState{d.parts, d.view.neutral, d.aligned, d.size, d.geometry}
+	sky := s.skyActive.Get()
 	area := d.area
 	s.runBusy(autoActivity, func(ctx context.Context) (func(), error) {
-		f, steps, msg, err := restoreFrame(ctx, start, area, d.source.Image, d.photo.Projection == nil)
+		f, steps, msg, err := restoreFrame(ctx, start, area, d.source.Image, d.photo.Projection == nil, sky)
 		if err != nil {
 			return nil, err
 		}
@@ -44,9 +45,10 @@ func (s *shell) autoRestore() {
 }
 
 // Prepare the entire sequence off the UI thread. Only commitFrame publishes it.
-func restoreFrame(ctx context.Context, f frameState, area image.Point, native image.Image, detectBorders bool) (frameState, []historyEntry, string, error) {
+func restoreFrame(ctx context.Context, f frameState, area image.Point, native image.Image, detectBorders, sky bool) (frameState, []historyEntry, string, error) {
 	var steps []historyEntry
 	apply := func(name string, edit studio.Settings) error {
+		edit.Sky = sky
 		next, err := f.applyCanvas(ctx, edit, area)
 		if err != nil {
 			return err

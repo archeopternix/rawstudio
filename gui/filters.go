@@ -21,6 +21,7 @@ var panels = []struct {
 }{
 	{"Crop", "Crop", geometry.CropPanel{}},
 	{"Rotate", "Rotation", geometry.RotationPanel{Left: symbol("Turn left"), Right: symbol("Turn right")}},
+	{"Sky", "Sky", nil},
 	{"WB", "White Balance", whitebalance.Panel{}},
 	{"Tone", "Tone", tone.Panel{}},
 	{"Curve", "Tone Curve", tonecurve.Panel{}},

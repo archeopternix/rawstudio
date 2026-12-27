@@ -2,6 +2,7 @@ package gui
 
 import (
 	"image"
+	"image/color"
 	"math"
 
 	"golang.org/x/image/vector"
@@ -9,6 +10,7 @@ import (
 
 // Studio icons are monochrome masks. Each path is a polyline on a 20-unit grid.
 var paths = map[string][][]int{
+	"Image":               {{10, 2, 7, 3, 6, 6, 7, 9, 10, 10, 13, 9, 14, 6, 13, 3, 10, 2}, {2, 18, 3, 14, 7, 12, 13, 12, 17, 14, 18, 18, 2, 18}},
 	"Down":                {{3, 7, 10, 14, 17, 7}},
 	"Right":               {{7, 3, 14, 10, 7, 17}},
 	"Mark":                {{2, 16, 8, 4, 16, 16, 2, 16}, {10, 11, 14, 5, 18, 16}},
@@ -42,6 +44,22 @@ var paths = map[string][][]int{
 }
 
 func symbol(name string) image.Image {
+	if name == "Sky" {
+		img := image.NewRGBA(image.Rect(0, 0, 60, 60))
+		for y := 5; y < 55; y++ {
+			for x := 2; x < 58; x++ {
+				c := color.RGBA{38, 159, 240, 255}
+				for _, p := range [][3]int{{18, 34, 9}, {29, 27, 13}, {41, 33, 10}, {30, 34, 9}} {
+					dx, dy := x-p[0], y-p[1]
+					if dx*dx+dy*dy <= p[2]*p[2] {
+						c = color.RGBA{255, 255, 255, 255}
+					}
+				}
+				img.SetRGBA(x, y, c)
+			}
+		}
+		return img
+	}
 	const scale = 3
 	mask := image.NewAlpha(image.Rect(0, 0, 20*scale, 20*scale))
 	r := vector.NewRasterizer(mask.Rect.Dx(), mask.Rect.Dy())

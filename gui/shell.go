@@ -17,6 +17,11 @@ import (
 )
 
 type shell struct {
+	skyActive, imageActive, hasMask      yui.Value[bool]
+	sky                                  studio.SkyMask
+	sample                               image.Rectangle
+	selecting, overlay                   bool
+	other                                studio.Settings
 	projection                           *studio.Projection
 	pickingBalance                       bool
 	exports                              exportQueue
@@ -78,6 +83,7 @@ func Run(parent context.Context, initial []string) error {
 		first: yui.NewValue[image.Image](nil), second: yui.NewValue[image.Image](nil), output: yui.NewValue[image.Image](nil),
 		view: yui.NewValue(media.ViewportState{}), split: yui.NewValue(float32(.5)), comparing: yui.NewValue(true), loaded: yui.NewValue(false),
 		filename: yui.NewValue("Untitled"), details: yui.NewValue("Develop"), message: yui.NewValue("Ready")}
+	s.skyActive, s.imageActive, s.hasMask = yui.NewValue(false), yui.NewValue(true), yui.NewValue(false)
 	s.exportStatus = yui.NewValue("")
 	s.exports.post = s.post
 	s.exportProgress = yui.NewValue(float64(0))
@@ -232,7 +238,7 @@ func (s *shell) actions() yui.Component {
 			}
 			return label
 		}, yui.Observe(s.filename), yui.Observe(s.dirty)).MiddleEllipsis().Helper())}
-	for i, group := range [][]string{{"Open", "Reload"}, {"Undo", "Redo"}, {"Fit", "1:1", "Split", "Side by side", "Show original image", "Bypass"}, {"Crop", "Rotate"}, {"Settings"}} {
+	for i, group := range [][]string{{"Open", "Reload"}, {"Undo", "Redo"}, {"Image", "Sky"}, {"Fit", "1:1", "Split", "Side by side", "Show original image", "Bypass"}, {"Crop", "Rotate"}, {"Settings"}} {
 		if i > 0 {
 			items = append(items, yui.Box(yui.BoxStyle{Width: 1, Height: 24, Border: true}))
 		}
@@ -247,6 +253,14 @@ func (s *shell) actions() yui.Component {
 						s.open(s.doc.photo.Path)
 					}
 				})
+			case "Image", "Sky":
+				sky := name == "Sky"
+				b.Style(yui.ButtonStyle{Height: theme.Action, IconSize: theme.Icon, IconOnly: true, FullColor: sky}).OnClick(func() { s.selectPart(sky) })
+				if sky {
+					b.Selected(s.skyActive).EnabledWhen(s.hasMask)
+				} else {
+					b.Selected(s.imageActive).EnabledWhen(s.loaded)
+				}
 			case "Undo":
 				b.EnabledWhen(s.canUndo).OnClick(s.undo)
 			case "Redo":
@@ -294,7 +308,7 @@ func (s *shell) filterButtons() yui.Component {
 	for _, f := range panels {
 		selected := yui.NewValue(s.filter.Get() == f.name)
 		b := yui.Button(f.short).Secondary().Icon(symbol(f.short)).Selected(selected).
-			Style(yui.ButtonStyle{Height: 56, Above: true, IconSize: 20, Gap: 4, LabelSize: 9}).
+			Style(yui.ButtonStyle{Height: 56, Above: true, FullColor: f.name == "Sky", IconSize: 20, Gap: 4, LabelSize: 9}).
 			OnClick(func() { s.filter.Set(f.name) })
 		items = append(items, yui.Tooltip(b, f.name, yui.TooltipOptions{}))
 	}
@@ -327,6 +341,9 @@ func (s *shell) parameterContent() yui.Component {
 	}
 	for _, p := range panels {
 		if p.name == s.filter.Get() {
+			if p.name == "Sky" {
+				return s.skyPanel()
+			}
 			panel := p.gui.Panel(s.editor())
 			if p.name == "Sharpen" {
 				return yui.Box(yui.BoxStyle{Gap: 12, Align: yui.Stretch}, panel,
@@ -359,8 +376,8 @@ func (s *shell) change(final bool) {
 		s.publish()
 		return
 	}
-	active, _ := previewSettings(s.settings, false)
-	if len(active.Filters) == 0 {
+	active, _ := s.pending()
+	if len(active.Filters)+len(active.Other) == 0 {
 		s.restorePreview()
 		return
 	}

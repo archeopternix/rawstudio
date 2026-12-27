@@ -18,6 +18,11 @@ import (
 )
 
 type Settings struct {
+	// Filters target the selected part (Sky or Image). Other holds simultaneous changes to the opposite part.
+	Other      []Adjustment `json:",omitempty"`
+	Mask       *SkyMask     `json:",omitempty"`
+	RemoveMask bool         `json:",omitempty"`
+	Sky        bool         `json:",omitempty"`
 	// Crop uses oriented, full-resolution pixel coordinates.
 	Crop    image.Rectangle
 	Filters []Adjustment
@@ -30,6 +35,26 @@ func Defaults() Settings { return Settings{Filters: filter.Defaults()} }
 func (s Settings) Validate() error {
 	if s.Crop != (image.Rectangle{}) && (s.Crop.Empty() || s.Crop.Min.X < 0 || s.Crop.Min.Y < 0 || s.Crop.Max.X > maxPixels || s.Crop.Max.Y > maxPixels) {
 		return errors.New("invalid crop coordinates")
+	}
+	if s.Mask != nil {
+		m := s.Mask
+		r := m.Raster
+		if r == nil || r.Rect.Min != (image.Point{}) || r.Rect.Empty() || r.Rect.Max.X > 512 || r.Rect.Max.Y > 512 || r.Stride != 2*r.Rect.Dx() || len(r.Pix) != r.Stride*r.Rect.Dy() || !inRange(m.Threshold, .1, 10) || s.RemoveMask {
+			return errors.New("invalid sky mask")
+		}
+		for _, v := range m.Sample {
+			if !inRange(v, 0, 1) {
+				return errors.New("invalid sky sample")
+			}
+		}
+	}
+	if (s.Mask != nil || s.RemoveMask) && (!s.Crop.Empty() || len(s.Filters)+len(s.Other) > 0) {
+		return errors.New("unexpected filter on sky mask")
+	}
+	if len(s.Other) > 0 {
+		if err := (Settings{Filters: s.Other}).Validate(); err != nil {
+			return err
+		}
 	}
 	seen := make(map[string]bool)
 	for _, step := range s.Filters {

@@ -3,6 +3,7 @@ package gui
 import (
 	"fmt"
 	"github.com/archeopternix/rawstudio/filter/api"
+	geometry "github.com/archeopternix/rawstudio/filter/geometry/gui"
 	"image"
 	"image/color"
 	"image/draw"
@@ -144,15 +145,27 @@ func (s *shell) viewer() yui.Component {
 	if s.useSource() {
 		before = "ORIGINAL"
 	}
-	labels := []yui.Component{label("ENHANCED")}
+	title := "ENHANCED"
+	if s.selecting {
+		title = "DRAG TO SAMPLE SKY"
+	} else if s.overlay {
+		title = "SKY MASK"
+	}
+	labels := []yui.Component{label(title)}
 	if s.showOnlySource() {
 		labels = []yui.Component{label("ORIGINAL")}
-	} else if s.side.Get() || s.comparing.Get() && !s.cropping {
-		labels = []yui.Component{label(before), label("ENHANCED")}
+	} else if s.side.Get() || s.comparing.Get() && !s.cropping && !s.selecting && !s.overlay {
+		labels = []yui.Component{label(before), label(title)}
 	}
 	content := framedViewport(s.first, opts)
 	if !s.showOnlySource() {
-		if s.cropping && !s.loading {
+		if s.selecting && !s.loading {
+			frame := &imageFrame{}
+			e := s.editor()
+			e.Crop = &s.sample
+			e.Change = func(bool) { s.sky.Raster = nil; s.updateControls() }
+			content = frame.wrap(geometry.SampleCanvas(e, s.first.Get(), view, frame.record))
+		} else if s.cropping && !s.loading {
 			for _, p := range panels {
 				if overlay, ok := p.gui.(api.Overlay[yui.Component, yui.Value[media.ViewportState]]); ok && p.name == s.filter.Get() {
 					frame := &imageFrame{}
@@ -227,12 +240,15 @@ func (s *shell) publish() {
 	if s.native != nil {
 		first = s.native.front
 	}
+	if s.overlay && s.sky.Raster != nil && !s.showOnlySource() {
+		first = skyOverlay(first, s.sky)
+	}
 	if s.showOnlySource() {
 		first = s.doc.pristine
 		if s.native != nil {
 			first = s.native.pristine
 		}
-	} else if s.comparing.Get() && !s.cropping {
+	} else if s.comparing.Get() && !s.cropping && !s.selecting && !s.overlay {
 		first, second = s.reference(true), first
 	}
 	if s.loading {

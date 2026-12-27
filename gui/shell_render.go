@@ -13,6 +13,7 @@ import (
 )
 
 type document struct {
+	parts         studio.Parts
 	geometry      *preview.Geometry
 	colourChanged bool
 	photo         studio.Photo
@@ -134,6 +135,7 @@ func (s *shell) loadDocument(req openRequest) {
 			d.colourChanged = req.reprocess != nil
 			s.dirty.Set(d.colourChanged)
 			s.history = result.history
+			s.resetSky()
 			s.export = nil
 			s.refreshHistory()
 			s.cropping = s.filter.Get() == "Crop"
@@ -170,8 +172,8 @@ func (s *shell) loadDocument(req openRequest) {
 
 func (s *shell) render() {
 	d := s.doc
-	settings, _ := previewSettings(s.settings, s.cropping)
-	draft := s.dragging && s.filter.Get() != "Sharpen" && !(len(settings.Filters) == 1 && settings.Filters[0].Type == "exposure")
+	settings, _ := s.pending()
+	draft := !d.parts.Active() && s.dragging && s.filter.Get() != "Sharpen" && !(len(settings.Filters) == 1 && settings.Filters[0].Type == "exposure")
 	cached := d.draft
 	run := func(ctx context.Context) func() {
 		r := &d.view
@@ -191,7 +193,14 @@ func (s *shell) render() {
 		var back *image.RGBA
 		var warning string
 		var err error
-		if g := settings.Transform(d.geometry); !draft && g != nil {
+		if d.parts.Active() {
+			parts := d.parts
+			var img image.Image
+			img, err = parts.Apply(ctx, studio.Base{Image: r.neutral, Size: d.size}, settings, 0)
+			if err == nil {
+				back = asRGBA(img)
+			}
+		} else if g := settings.Transform(d.geometry); !draft && g != nil {
 			back, err = g.Display(ctx, canvasSize(g.Size(), d.area))
 		} else {
 			back, warning, err = r.frame(ctx, d.size, settings, draft)
@@ -244,12 +253,15 @@ func processPreview(ctx context.Context, base studio.Base, settings studio.Setti
 			warning = "Sharpen preview: " + step.Warnings[0]
 		}
 	}
+	return asRGBA(img), warning, ctx.Err()
+}
+func asRGBA(img image.Image) *image.RGBA {
 	if rgba, ok := img.(*image.RGBA); ok {
-		return rgba, warning, nil
+		return rgba
 	}
 	dst := image.NewRGBA(image.Rectangle{Max: img.Bounds().Size()})
 	draw.Draw(dst, dst.Bounds(), img, img.Bounds().Min, draw.Src)
-	return dst, warning, ctx.Err()
+	return dst
 }
 
 // Snapshot only active operations. The split layer follows spatial changes,

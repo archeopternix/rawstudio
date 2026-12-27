@@ -93,7 +93,7 @@ func (s *shell) checkResize() {
 			s.previewed = false
 			s.history.cache = h.cache
 			s.swapPreview(next.pristine, next.aligned, next.view.neutral)
-			if active, _ := previewSettings(s.settings, s.cropping); len(active.Filters) > 0 {
+			if active, _ := s.pending(); len(active.Filters)+len(active.Other) > 0 {
 				s.render()
 			} else {
 				s.publish()
@@ -154,12 +154,12 @@ type inspection struct{ pristine, before, aligned, front, splitBefore *image.RGB
 func (s *shell) inspect(scale float64) {
 	d := s.doc
 	edits := s.history.active()
-	active, _ := previewSettings(s.settings, s.cropping)
+	active, _ := s.pending()
 	s.calculate("Preparing native view…", func(ctx context.Context) func() {
 		src := d.source.Image
 		original := image.NewRGBA(image.Rectangle{Max: src.Bounds().Size()})
 		draw.Draw(original, original.Bounds(), src, src.Bounds().Min, draw.Src)
-		f := frameState{original, original, original.Bounds().Size(), d.source.StartingGeometry()}
+		f := frameState{studio.Parts{}, original, original, original.Bounds().Size(), d.source.StartingGeometry()}
 		var err error
 		for _, edit := range edits {
 			if f, err = f.applyAt(ctx, edit, image.Point{}); err != nil {
@@ -167,7 +167,7 @@ func (s *shell) inspect(scale float64) {
 			}
 		}
 		view := &inspection{pristine: original, before: f.output, aligned: f.aligned, front: f.output}
-		if len(active.Filters) > 0 {
+		if len(active.Filters)+len(active.Other) > 0 {
 			var next frameState
 			next, err = f.applyAt(ctx, active, image.Point{})
 			view.front = next.output

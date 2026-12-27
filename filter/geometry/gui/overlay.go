@@ -17,20 +17,27 @@ import (
 
 type overlay struct {
 	*primitives.ImageWidget
-	editor               api.Editor
-	record               func(image.Rectangle)
-	src                  image.Image
-	view                 yui.Value[media.ViewportState]
-	frame, clip, initial image.Rectangle
-	background           *image.RGBA
-	raster               *image.RGBA
-	start, handle, pan   image.Point
-	dragging, panning    bool
+	editor                    api.Editor
+	record                    func(image.Rectangle)
+	src                       image.Image
+	view                      yui.Value[media.ViewportState]
+	frame, clip, initial      image.Rectangle
+	background                *image.RGBA
+	raster                    *image.RGBA
+	start, handle, pan        image.Point
+	dragging, panning, sample bool
 }
 
 func (CropPanel) Canvas(e api.Editor, src image.Image, view yui.Value[media.ViewportState], record func(image.Rectangle)) yui.Component {
 	return yui.Native(func() widget.Widget {
 		return &overlay{ImageWidget: primitives.Image(nil).Alt("Crop frame"), editor: e, src: src, view: view, record: record}
+	})
+}
+
+// SampleCanvas draws a fresh selection on each drag using the crop viewport transform.
+func SampleCanvas(e api.Editor, src image.Image, view yui.Value[media.ViewportState], record func(image.Rectangle)) yui.Component {
+	return yui.Native(func() widget.Widget {
+		return &overlay{ImageWidget: primitives.Image(nil).Alt("Sky sample"), editor: e, src: src, view: view, record: record, sample: true}
 	})
 }
 
@@ -99,6 +106,18 @@ func (o *overlay) Draw(_ widget.Context, c widget.Canvas) {
 		}
 	}
 	r := logic.Map(o.selection(), o.editor.Size, f)
+	if o.sample {
+		if !o.editor.Crop.Empty() {
+			for _, x := range []int{r.Min.X, r.Max.X - 1} {
+				fill(x, r.Min.Y, 1, r.Dy(), widget.ColorWhite)
+			}
+			for _, y := range []int{r.Min.Y, r.Max.Y - 1} {
+				fill(r.Min.X, y, r.Dx(), 1, widget.ColorWhite)
+			}
+		}
+		c.DrawImage(o.raster, geometry.Pt(float32(p.X), float32(p.Y)))
+		return
+	}
 	shade := widget.Color{A: .56}
 	fill(f.Min.X, f.Min.Y, f.Dx(), r.Min.Y-f.Min.Y, shade)
 	fill(f.Min.X, r.Max.Y, f.Dx(), f.Max.Y-r.Max.Y, shade)
@@ -157,6 +176,12 @@ func (o *overlay) Event(ctx widget.Context, e event.Event) bool {
 					best, o.handle, o.panning = dist, h, false
 				}
 			}
+			if o.sample {
+				if !p.In(f) {
+					return false
+				}
+				o.panning = false
+			}
 			o.dragging = true
 			if pc, ok := ctx.(widget.PointerCapturer); ok {
 				pc.CapturePointer(o)
@@ -168,14 +193,22 @@ func (o *overlay) Event(ctx widget.Context, e event.Event) bool {
 			if pc, ok := ctx.(widget.PointerCapturer); ok {
 				pc.ReleasePointer(o)
 			}
-			if !o.panning && o.selection() != o.initial {
+			if !o.panning && (o.selection() != o.initial || o.sample && !o.editor.Crop.Empty()) {
 				o.editor.Change(true)
 			}
 			return true
 		}
 		if m.IsMove() {
 			d := point(m.GlobalPosition.Sub(o.ScreenBounds().Min)).Sub(o.start)
-			if o.panning {
+			if o.sample {
+				end := o.start.Add(d)
+				r := image.Rect(o.start.X, o.start.Y, end.X, end.Y).Intersect(f)
+				if !r.Empty() {
+					*o.editor.Crop = logic.Map(r.Sub(f.Min), f.Size(), image.Rectangle{Max: o.editor.Size})
+				}
+				o.SetNeedsRedraw(true)
+				ctx.Invalidate()
+			} else if o.panning {
 				v.Pan = o.pan.Add(d)
 				o.view.Set(v)
 			} else {

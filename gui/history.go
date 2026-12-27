@@ -20,6 +20,7 @@ type historyEntry struct {
 	Edit studio.Settings
 }
 type frameState struct {
+	parts           studio.Parts
 	output, aligned *image.RGBA
 	size            image.Point
 	geometry        *preview.Geometry
@@ -128,6 +129,9 @@ func (h *editHistory) remember(f frameState) {
 			continue
 		}
 		bytes := len(c.output.Pix)
+		if c.parts.Active() {
+			bytes += 4*len(c.output.Pix) + len(c.parts.Mask.Raster.Pix)
+		}
 		if c.output != c.aligned {
 			bytes += len(c.aligned.Pix)
 		}
@@ -140,19 +144,20 @@ func (h *editHistory) remember(f frameState) {
 }
 
 func (f frameState) applyAt(ctx context.Context, edit studio.Settings, area image.Point) (frameState, error) {
-	if g := edit.Transform(f.geometry); g != nil {
+	if g := edit.Transform(f.geometry); !f.parts.Active() && g != nil {
 		out, err := g.Display(ctx, canvasSize(g.Size(), area))
-		return frameState{out, out, g.Size(), g}, err
+		return frameState{studio.Parts{}, out, out, g.Size(), g}, err
 	}
 	f.geometry = nil
 	base := studio.Base{Image: f.output, Size: f.size}
-	out, err := process(ctx, base, edit)
+	img, err := f.parts.Apply(ctx, base, edit, 0)
 	if err != nil {
 		return f, err
 	}
+	out := asRGBA(img)
 	_, spatial := previewSettings(edit, false)
 	if !spatial.Crop.Empty() || len(spatial.Filters) > 0 {
-		if f.aligned == f.output && len(spatial.Filters) == len(edit.Filters) {
+		if !f.parts.Active() && f.aligned == f.output && len(spatial.Filters) == len(edit.Filters) {
 			f.aligned = out
 		} else {
 			base.Image = f.aligned
@@ -181,6 +186,21 @@ func (f frameState) applyCanvas(ctx context.Context, edit studio.Settings, area 
 		dst := image.NewRGBA(image.Rectangle{Max: size})
 		return dst, preview.Fit(ctx, src, dst)
 	}
+	if next.parts.Active() {
+		same := next.parts.Image == next.parts.Sky
+		next.parts.Image, err = fit(asRGBA(next.parts.Image))
+		if err != nil {
+			return next, err
+		}
+		if same {
+			next.parts.Sky = next.parts.Image
+		} else {
+			next.parts.Sky, err = fit(asRGBA(next.parts.Sky))
+			if err != nil {
+				return next, err
+			}
+		}
+	}
 	same := next.output == next.aligned
 	next.output, err = fit(next.output)
 	if same {
@@ -192,7 +212,7 @@ func (f frameState) applyCanvas(ctx context.Context, edit studio.Settings, area 
 }
 
 func (h *editHistory) restore(ctx context.Context, d *document, target int) (frameState, error) {
-	f := frameState{d.pristine, d.pristine, d.source.Image.Bounds().Size(), d.source.StartingGeometry()}
+	f := frameState{studio.Parts{}, d.pristine, d.pristine, d.source.Image.Bounds().Size(), d.source.StartingGeometry()}
 	if target < 0 {
 		return f, nil
 	}
@@ -229,6 +249,7 @@ func (f frameState) prepare(ctx context.Context) (func(*document), error) {
 		d.view = resolution{neutral: f.output, proxy: linear}
 		d.aligned, d.size = f.aligned, f.size
 		d.geometry = f.geometry
+		d.parts = f.parts
 	}, nil
 }
 
@@ -241,6 +262,7 @@ func (s *shell) commitFrame(ctx context.Context, f frameState, commit func() str
 		d := s.doc
 		install(d)
 		msg := commit()
+		s.resetSky()
 		s.history.remember(f)
 		s.settings = studio.Defaults()
 		s.previewed = false

@@ -29,6 +29,7 @@ func (s *shell) discard() {
 		return
 	}
 	s.dragging = false
+	s.resetSky()
 	s.previewed = false
 	s.showSource.Set(false)
 	s.invalidate()
@@ -146,22 +147,38 @@ func editedSize(size image.Point, edit studio.Settings) image.Point {
 
 func (s *shell) apply() {
 	d := s.doc
-	edit, geometry := previewSettings(s.settings, false)
-	if len(edit.Filters) == 0 && edit.Crop.Empty() {
+	edit, geometry := s.pending()
+	if s.cropping {
+		edit, geometry = previewSettings(s.settings, false)
+	}
+	if len(edit.Filters)+len(edit.Other) == 0 && edit.Crop.Empty() {
 		s.warning("No changes to apply")
 		return
 	}
 	name := s.filter.Get()
-	reuse := s.previewed && edit.Crop.Empty() && len(geometry.Filters) == 0
+	if len(edit.Filters) == 0 && len(edit.Other) > 0 {
+		edit.Filters, edit.Other = edit.Other, nil
+		edit.Sky = !edit.Sky
+	}
+	if d.parts.Active() && len(geometry.Filters) == 0 && edit.Crop.Empty() {
+		if len(edit.Other) > 0 {
+			name = "Image + Sky · " + name
+		} else if edit.Sky {
+			name = "Sky · " + name
+		} else {
+			name = "Image · " + name
+		}
+	}
+	reuse := !d.parts.Active() && s.previewed && edit.Crop.Empty() && len(geometry.Filters) == 0
 	reuseRotation := s.previewed && edit.Crop.Empty() && name == "Rotation"
 	front := s.front
 	s.runBusy("Applying "+name, func(ctx context.Context) (func(), error) {
-		f := frameState{d.view.neutral, d.aligned, d.size, d.geometry}
+		f := frameState{d.parts, d.view.neutral, d.aligned, d.size, d.geometry}
 		if reuse {
 			f.output = front
 			f.geometry = nil
 		} else if g := edit.Transform(d.geometry); g != nil && reuseRotation && front.Bounds().Size() == canvasSize(g.Size(), d.area) {
-			f = frameState{front, front, g.Size(), g}
+			f = frameState{studio.Parts{}, front, front, g.Size(), g}
 		} else {
 			var err error
 			f, err = f.applyCanvas(ctx, edit, d.area)

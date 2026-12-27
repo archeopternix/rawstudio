@@ -75,6 +75,7 @@ func (s *shell) exportImage() {
 	edits := s.history.active()
 	for i := range edits {
 		edits[i].Filters = slices.Clone(edits[i].Filters)
+		edits[i].Other = slices.Clone(edits[i].Other)
 	}
 	s.exportFolder = o.Directory
 

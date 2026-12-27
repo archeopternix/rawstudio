@@ -84,6 +84,7 @@ func CheckExportTarget(path string) error {
 }
 
 func replay(ctx context.Context, base Base, edits []Settings, progress func(string, float64), maxEdge int) (image.Image, error) {
+	var parts Parts
 	for i := 0; i < len(edits); i++ {
 		edit := edits[i]
 		if err := ctx.Err(); err != nil {
@@ -92,7 +93,7 @@ func replay(ctx context.Context, base Base, edits []Settings, progress func(stri
 		if progress != nil {
 			progress(fmt.Sprintf("Applying edit %d of %d", i+1, len(edits)), .2+.4*float64(i)/float64(len(edits)))
 		}
-		if g, n := geometryRun(base.StartingGeometry(), edits[i:]); n > 1 || n == 1 && base.Geometry != nil {
+		if g, n := geometryRun(base.StartingGeometry(), edits[i:]); !parts.Active() && (n > 1 || n == 1 && base.Geometry != nil) {
 			out, err := g.Render(ctx)
 			if err != nil {
 				return nil, err
@@ -107,11 +108,14 @@ func replay(ctx context.Context, base Base, edits []Settings, progress func(stri
 		if i == len(edits)-1 && edit.endsWithSharpen() {
 			edge = maxEdge
 		}
-		out, _, err := render(ctx, base, edit, edge)
+		out, err := parts.advance(ctx, base, edit, edge)
 		if err != nil {
 			return nil, err
 		}
 		base = Base{Image: out, Size: out.Bounds().Size()}
+	}
+	if parts.Active() {
+		return parts.blend(ctx)
 	}
 	return base.Image, ctx.Err()
 }
