@@ -29,6 +29,9 @@ func BenchmarkVignette(b *testing.B) {
 			src.SetNRGBA64(x, y, color.NRGBA64{R: srgb.Encode(blue * .25), G: srgb.Encode(blue * .5), B: srgb.Encode(blue), A: 65535})
 		}
 	}
+	highlight := color.NRGBA64{R: srgb.Encode(.6), G: srgb.Encode(.7), B: srgb.Encode(.8), A: 65535}
+	src.SetNRGBA64(half+1, half, highlight)
+	src.SetNRGBA64(half+2, half, color.NRGBA64{65535, 65535, 65535, 65535})
 	base := Base{Image: src, Size: bounds.Size()}
 	for _, tc := range []struct {
 		name   string
@@ -62,11 +65,16 @@ func BenchmarkVignette(b *testing.B) {
 			}
 			center, corner := srgb.Linear(read(half, half).B), srgb.Linear(read(0, 0).B)
 			start, end := srgb.Linear(src.NRGBA64At(half, half).B), srgb.Linear(src.NRGBA64At(0, 0).B)
-			if tc.amount >= 0 && !(center < start && corner > end) || tc.amount < 0 && !(center > start && corner < end) {
+			if tc.amount == 0 {
+				c := read(half+1, half)
+				if c.R >= highlight.R || c.B <= highlight.B || read(half+2, half) != src.RGBA64At(half+2, half) {
+					b.Fatal("muted highlight lost color or white shifted")
+				}
+				if center != start || corner <= end || math.Abs(center-corner) > .005 {
+					b.Fatalf("uneven correction %f -> %f", center, corner)
+				}
+			} else if tc.amount > 0 && !(center < start && corner > end) || tc.amount < 0 && !(center > start && corner < end) {
 				b.Fatalf("wrong direction %f -> %f", center, corner)
-			}
-			if tc.amount == 0 && math.Abs(center-corner) > .005 {
-				b.Fatal("uneven correction")
 			}
 			var worst float64
 			for i := 0; i <= half; i++ {
