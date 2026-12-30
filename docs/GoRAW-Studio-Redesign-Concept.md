@@ -1,6 +1,6 @@
 # GoRAW Studio 2.0 — Redesign Concept & Implementation Spec
 
-**Purpose** — Guide the redesign of the existing GoRAW Studio desktop alongside the [implementation plan](GoRAW-Studio-Redesign-Plan.md).
+**Purpose** — Guide the redesign of the existing GoRAW Studio desktop alongside the [open requirements](open_concepts.md).
 
 **Design target:** the dark, quiet, single-image editing surface of the reference mock (vertical original/preview split, thin parameter sliders with graded tracks, collapsible history in the right panel, no card-heavy chrome).
 
@@ -425,7 +425,7 @@ The single-image editor replaces the previous desktop. Phases 0–8 cover the in
 
 ### Phase 0 — GoYUI update (complete)
 
-GoYUI has been updated. Follow the [implementation plan](GoRAW-Studio-Redesign-Plan.md) for all remaining work in GoRAW Studio.
+GoYUI has been updated. See the [open requirements](open_concepts.md) for remaining work in GoRAW Studio.
 
 ### Phase 1 — Shell & theme
 - `internal/ui/theme`: dark tokens from §5, GoYUI colors, metrics and focus styling.

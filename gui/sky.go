@@ -138,9 +138,9 @@ func (s *shell) skyPanel() yui.Component {
 			info = "Mask transformed. Select a new sample to recalculate."
 		}
 	}
-	recalc := func() {
+	recalc := func(featherOnly bool) {
 		if !s.selecting && s.sky.Raster != nil && !s.sample.Empty() {
-			s.detectSky(s.overlay)
+			s.detectSky(s.overlay, featherOnly)
 		}
 	}
 	modes := []yui.RadioOption{{ID: "auto", Label: "Auto"}, {ID: "manual", Label: "Manual"}, {ID: "off", Label: "Off"}}
@@ -183,7 +183,7 @@ func (s *shell) skyPanel() yui.Component {
 	controls = append(controls, yui.CheckboxWith("Show rejection reasons", yui.NewValue(s.showReasons), yui.CheckboxOptions{OnChange: func(v bool) {
 		s.showReasons = v
 		if v && len(s.sky.Reasons) == 0 && !s.sample.Empty() && !s.placingHorizon {
-			s.detectSky(s.overlay)
+			s.detectSky(s.overlay, false)
 			return
 		}
 		s.updateControls()
@@ -197,9 +197,9 @@ func (s *shell) skyPanel() yui.Component {
 	if s.placingHorizon {
 		info = "Click the horizon in the preview."
 	}
-	feather := func(v float32) { s.sky.Feather = int(v); recalc() }
+	feather := func(v float32) { s.sky.Feather = int(v); recalc(true) }
 	threshold := yui.NewValue(float32(s.sky.Threshold))
-	change := func(v float32) { s.sky.Threshold = float64(v); recalc() }
+	change := func(v float32) { s.sky.Threshold = float64(v); recalc(false) }
 	return yui.Box(yui.BoxStyle{Gap: 12, Align: yui.Stretch},
 		yui.Button("Select sky sample").Secondary().Disabled(s.placingHorizon).OnClick(func() {
 			s.invalidate()
@@ -227,21 +227,25 @@ func (s *shell) skyPanel() yui.Component {
 		}}),
 		yui.Box(yui.BoxStyle{Gap: 6, Align: yui.Stretch}, controls...),
 		yui.SliderWithOptions("Sky threshold", .1, studio.MaxSkyThreshold, .1, threshold, yui.SliderOptions{Wheel: true, OnEnd: change, OnCancel: change, OnChange: func(v float32) { s.sky.Threshold = float64(v) }}),
-		yui.CheckboxWith("Include enclosed sky areas", yui.NewValue(s.sky.Enclosed), yui.CheckboxOptions{OnChange: func(v bool) { s.sky.Enclosed = v; recalc() }}),
+		yui.CheckboxWith("Include enclosed sky areas", yui.NewValue(s.sky.Enclosed), yui.CheckboxOptions{OnChange: func(v bool) { s.sky.Enclosed = v; recalc(false) }}),
 		yui.SliderWithOptions("Feather width (px)", 0, 10, 1, yui.NewValue(float32(s.sky.Feather)), yui.SliderOptions{Wheel: true, OnEnd: feather, OnCancel: feather, OnChange: func(v float32) { s.sky.Feather = int(v) }}),
 		yui.Button("Apply mask").Primary().Disabled(!changed || s.selecting).OnClick(func() { s.commitMask(false) }),
 		yui.Button("Remove mask").Secondary().Disabled(!s.hasMask.Get()).OnClick(func() { s.commitMask(true) }))
 }
 
-func (s *shell) calculateSky() { s.detectSky(true) }
+func (s *shell) calculateSky() { s.detectSky(true, false) }
 
-func (s *shell) detectSky(show bool) {
+func (s *shell) detectSky(show, featherOnly bool) {
 	d := s.doc
 	if s.sample.Empty() {
 		return
 	}
 	m := s.sky
-	m.Horizon, m.Reasons, m.Raster = nil, nil, nil
+	// Committed masks can predate edits to the source image.
+	reuse := featherOnly && m.Raster != d.parts.Mask.Raster && len(m.Reasons) > 0
+	if !reuse {
+		m.Horizon, m.Reasons, m.Raster = nil, nil, nil
+	}
 	w, h := float64(d.size.X), float64(d.size.Y)
 	r := s.sample
 	m.Sample = [4]float64{float64(r.Min.X) / w, float64(r.Min.Y) / h, float64(r.Max.X) / w, float64(r.Max.Y) / h}
@@ -253,7 +257,13 @@ func (s *shell) detectSky(show bool) {
 	s.publish()
 	edits := s.history.active()
 	s.runBusy("Calculating sky mask", func(ctx context.Context) (func(), error) {
-		if err := m.DetectEdits(ctx, d.source, edits); err != nil {
+		var err error
+		if reuse {
+			err = m.Refeather(ctx)
+		} else {
+			err = m.DetectEdits(ctx, d.source, edits)
+		}
+		if err != nil {
 			return nil, err
 		}
 		return func() { s.sky = m; s.overlay = show }, nil

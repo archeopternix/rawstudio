@@ -1,4 +1,11 @@
 // Package restoration implements the optional local Auto Restore steps.
+//
+// Residual estimates LAB chroma offsets after global color correction.
+// Denoise converts a native noise measurement into chroma filter settings.
+// Local contrast uses contrast-limited adaptive histogram equalization (CLAHE)
+// after tone adjustments. Filter.Build translates stored adjustments into
+// go-photofilters operations for preview and export. A valid zero amount
+// skips the operation.
 package restoration
 
 import (

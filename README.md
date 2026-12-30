@@ -1,29 +1,8 @@
 # go-rawstudio
 
-GoRAW Studio is a Windows-first RAW developer and photo restoration application. It targets Panasonic DMC-LX10 and DMC-LX15 RW2 captures and supports Kodak Photo CD, sRGB JPEG and PNG editing.
+GoRAW Studio helps you develop RAW photographs and restore scans. Open a Panasonic DMC-LX10 or DMC-LX15 RW2 file, a Kodak Photo CD image, or an sRGB JPEG or PNG.
 
-## Install on Windows
-
-Download `rawstudio_<tag>_windows_amd64.zip` and `checksums.txt` from the same [GitHub release](https://github.com/archeopternix/rawstudio/releases). In PowerShell, run `Get-FileHash .\rawstudio_v2.0.0_windows_amd64.zip -Algorithm SHA256` with the downloaded filename. Compare the hash with the matching line in `checksums.txt` before extracting the ZIP. Open the extracted folder and launch `rawstudio.exe`.
-
-## Build and run
-
-Install Go 1.27.3 or later and Git. This development version uses the matching `go-photofilters` checkout at `../go-photofilters` until the new filters are released.
-
-From the repository root in PowerShell, build with the GoYUI close-veto patch so the window can warn before discarding unsaved edits.
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
-.\rawstudio.exe
-```
-
-In VS Code, select **GoRAW Studio (debug)** and press **F5** to build and start the application. This debug build skips the GoYUI close-veto patch, so closing the window may discard unsaved edits without warning. See the [desktop GoDoc](gui/doc.go) and [processing GoDoc](internal/studio/doc.go) for implementation details.
-
-### Publish a release
-
-From the commit to release, push a new version tag. For example, to publish version 2.0.0, run `git tag v2.0.0` followed by `git push origin v2.0.0`. Use a prerelease tag such as `v2.0.0-rc.1` for a release candidate.
-
-The [release workflow](.github/workflows/release.yml) runs vet and tests, then builds the Windows AMD64 GUI with CGO disabled and the GoYUI close-veto patch applied. It publishes a ZIP containing `rawstudio.exe`, `README.md` and `LICENSE`, plus a separate SHA-256 checksum file.
+Crop and straighten the image, then use Auto Restore for a starting point or adjust white balance, tone and color manually. You can mask the sky for separate adjustments, reduce noise and sharpen fine details. Preview each change before applying it and revisit earlier edits in the history panel. Save your edits alongside the original to resume later, or export the finished image as an sRGB JPEG or 16-bit PNG.
 
 ### Single-image editor
 
@@ -53,13 +32,21 @@ Sharpen starts off. Move a slider or enable [Auto sharpening](filter/sharpening/
 
 For output sharpening, apply Sharpen last. Studio then resizes before sharpening. Earlier sharpening stays in its recorded position. Radius is measured in pixels of the image being processed, so preview and export can differ in apparent detail and Auto decisions. Check the exported image at 1:1 when evaluating film grain and fine edges.
 
-### History
+### Sky mask
 
-Choose **Auto** beside **Reload** to restore the last applied image. Apply or discard pending adjustments first. Auto checks for scan borders, crops reliable detections and estimates corrections on the resulting preview using Natural restoration. Each correction adds its own history step. Press **Esc** during processing to cancel the whole operation. Export reuses the applied values.
+In **Sky**, choose **Select sky sample**, drag over a representative patch and choose **Calculate mask**. Check **Show mask overlay**. Raise **Sky threshold** to include more of a gradient or lower it if similar foreground colors appear. If the automatic horizon misses the skyline, choose a manual horizon and click its height in the preview.
+
+**Include enclosed sky areas** also accepts disconnected matches, such as gaps between branches. Check for unwanted matches before feathering the edge and choosing **Apply mask**. Select **Sky** or **Image** for subsequent adjustments. **Remove mask** keeps the Image branch and drops the sky edits from the result.
+
+### Auto Restore
+
+Crop scan borders first if needed. Apply or discard pending adjustments, then choose **Auto** beside **Reload**. Studio estimates [restoration corrections](filter/restoration/README.md) from the applied preview and measures noise at native resolution. Each correction adds its own history step. Press **Esc** during processing to cancel the whole operation. Export reuses the applied values.
+
+### History
 
 Each successful **Apply** adds one step. Press **Ctrl+Z** to undo and **Ctrl+Shift+Z** or **Ctrl+Y** to redo. Click a history entry to restore that state directly. The newest entries appear first. The highlighted entry is current and dimmed entries are available to redo. Collapse the panel by clicking its header.
 
-History details show up to 30 characters. Hover for the complete text. **Back to original** restores the loaded image. You can still redo edits until you apply a new filter. Applying a filter from an earlier position replaces the redo branch. The panel retains the latest 500 steps individually and groups older edits into **Earlier edits**. History lasts for the current editing session. Export an image to keep the result.
+History details show up to 30 characters. Hover for the complete text. **Back to original** restores the loaded image. You can still redo edits until you apply a new filter. Applying a filter from an earlier position replaces the redo branch. The panel retains the latest 500 steps individually and groups older edits into **Earlier edits**. Press **Ctrl+S** to save applied edits through the current position beside the source as `<filename>.rawstudio.json`. Export to keep a rendered image.
 
 ### White reference for a projection series
 
@@ -126,6 +113,15 @@ The default is standard conversion with no extra compression or levels. Auto use
 
 ## Dependencies and validation
 
+See the [desktop workflow](gui/doc.go), [development and sky processing](internal/studio/doc.go) and [open requirements](docs/open_concepts.md).
+
 The pinned revisions are recorded in `go.mod` and `go.sum`. GoYUI supplies desktop widgets, rawdecode supplies RAW identification and sensor decode, rawdevelop supplies calibrated development, and photofilters supplies typed RGB adjustments and analysis. Rawdevelop and go-pcddecode declare GPL-2.0-only, rawdecode ships the GPL version 2 license text, and GoYUI and photofilters use MIT. Custom camera profiles and RAW fixtures are supplied locally because redistribution rights vary by file.
 
 Both reference captures exported as 5472 × 3648, 16-bit sRGB PNG. The LX10 sample has SHA-256 `7c63ca645b22ce5914b3c223e44c6b18e293e0c3d052a1206636dfbfb6c9a65e`. Its RCD export peaked at about 650 MiB of process working set on Windows. The LX15 sample hash is `f4b82be409dda0112f650a9a880859f564d01cacba6a0a8ce0fc68cd5733fefa`. [Input fixtures and upstream validation](https://github.com/archeopternix/go-rawdecode/blob/3ead195df611ba34fcbf4131070c8401e2fa0888/docs/rw2-format.md)
+
+
+## Publish a release
+
+From the commit to release, push a new version tag. For example, to publish version 2.0.0, run `git tag v2.0.0` followed by `git push origin v2.0.0`. Use a prerelease tag such as `v2.0.0-rc.1` for a release candidate.
+
+The [release workflow](.github/workflows/release.yml) runs vet and tests, then builds the Windows AMD64 GUI with CGO disabled and the GoYUI close-veto patch applied. It publishes a ZIP containing `rawstudio.exe`, `README.md` and `LICENSE`, plus a separate SHA-256 checksum file.

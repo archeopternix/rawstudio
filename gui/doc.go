@@ -29,4 +29,18 @@
 // Exports run one at a time on a separate queue. Each captures the applied
 // history and output options at submission. Back resumes editing and New
 // clears the canvas. Escape cancels only the active export on either page.
+//
+// # Auto Restore
+//
+// Auto measures noise at native resolution and estimates global corrections
+// on the applied preview. An active sky mask excludes sky from analysis.
+// The desktop disables automatic frame exclusion and limits the estimator
+// to one EV. Local corrections use the intermediate preview and noise
+// measurements. Saved preferences can change which steps run and their values.
+// The worker prepares the whole sequence before publishing it. Cancellation
+// discards the sequence. Each committed correction has its own history entry.
+//
+// Saving edits writes the source dimensions, selected branch and applied
+// steps through the history cursor to a .rawstudio.json sidecar. Pending
+// adjustments and the redo branch are omitted.
 package gui

@@ -6,7 +6,9 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"runtime"
 	"slices"
+	"sync"
 
 	"github.com/archeopternix/rawstudio/internal/srgb"
 	"golang.org/x/image/draw"
@@ -87,6 +89,25 @@ func (m *SkyMask) DetectEdits(ctx context.Context, base Base, edits []Settings) 
 	return m.Detect(ctx, src)
 }
 
+// Only parallelize reads from known immutable pixel buffers.
+func skyLines(ctx context.Context, src image.Image, lines int, line func(int)) error {
+	workers := 1
+	switch src.(type) {
+	case *image.RGBA, *image.RGBA64, *image.NRGBA, *image.NRGBA64:
+		workers = min(runtime.GOMAXPROCS(0), max(1, lines/64))
+	}
+	var wg sync.WaitGroup
+	for i := range workers {
+		wg.Go(func() {
+			for j := i * lines / workers; j < (i+1)*lines/workers && ctx.Err() == nil; j++ {
+				line(j)
+			}
+		})
+	}
+	wg.Wait()
+	return ctx.Err()
+}
+
 func (m *SkyMask) Detect(ctx context.Context, src image.Image) error {
 	size := src.Bounds().Size()
 	w, h := size.X, size.Y
@@ -112,15 +133,15 @@ func (m *SkyMask) Detect(ctx context.Context, src image.Image) error {
 		}
 	case HorizonAuto:
 		light := make([]float32, w*h)
-		for y := range h {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
+		// Store columns contiguously for the horizon scan.
+		if err := skyLines(ctx, src, h, func(y int) {
 			for x := range w {
 				c := read(origin.X+x, origin.Y+y)
 				luminance := .2126729*srgb.Linear(c.R) + .7151522*srgb.Linear(c.G) + .072175*srgb.Linear(c.B)
-				light[y*w+x] = float32(100 * math.Sqrt(luminance))
+				light[x*h+y] = float32(100 * math.Sqrt(luminance))
 			}
+		}); err != nil {
+			return err
 		}
 		horizon = skyHorizon(ctx, light, w, h)
 		if err := ctx.Err(); err != nil {
@@ -211,10 +232,7 @@ func (m *SkyMask) Detect(ctx context.Context, src image.Image) error {
 	// Reject deep shadows even when their chromaticity matches the sample.
 	minLight := max(.01, .22*mean[0])
 	reasons := make([]byte, w*h)
-	for y := range h {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
+	if err := skyLines(ctx, src, h, func(y int) {
 		for x := range w {
 			i := y*w + x
 			if !above(x, y) {
@@ -232,6 +250,8 @@ func (m *SkyMask) Detect(ctx context.Context, src image.Image) error {
 				reasons[i] = SkyDisconnected
 			}
 		}
+	}); err != nil {
+		return err
 	}
 	mask := image.NewGray16(b)
 	count := 0
@@ -275,6 +295,46 @@ func (m *SkyMask) Detect(ctx context.Context, src image.Image) error {
 	}
 	m.Reasons = reasons
 	m.Raster = mask
+	m.Coverage = float64(count) / float64(w*h)
+	if m.Warning == "" {
+		switch {
+		case m.Coverage < .03:
+			m.Warning = "Small sky area"
+		case m.Coverage > .6:
+			m.Warning = "Large sky area"
+		}
+	}
+	if horizon == nil && m.Mode == HorizonAuto {
+		if m.Warning != "" {
+			m.Warning += ". "
+		}
+		if rejected {
+			m.Warning += "Foliage boundary ignored"
+		} else {
+			m.Warning += "No clear horizon"
+		}
+	}
+	return m.feather(ctx)
+}
+
+// Refeather rebuilds the raster from unchanged full-resolution detection results.
+func (m *SkyMask) Refeather(ctx context.Context) error {
+	if m.Raster == nil || len(m.Reasons) != m.Raster.Rect.Dx()*m.Raster.Rect.Dy() {
+		return errors.New("missing sky classification")
+	}
+	mask := image.NewGray16(m.Raster.Rect)
+	for i, r := range m.Reasons {
+		if r == SkyAccepted {
+			mask.Pix[2*i], mask.Pix[2*i+1] = 255, 255
+		}
+	}
+	m.Raster = mask
+	return m.feather(ctx)
+}
+
+func (m *SkyMask) feather(ctx context.Context) error {
+	b := m.Raster.Rect
+	w, h := b.Dx(), b.Dy()
 	if m.Feather > 0 {
 		// Sliding sums in source pixels, with clipped windows at image edges.
 		for _, vertical := range []bool{false, true} {
@@ -307,7 +367,7 @@ func (m *SkyMask) Detect(ctx context.Context, src image.Image) error {
 					}
 					width := min(length-1, j+m.Feather) - max(0, j-m.Feather) + 1
 					x, y := point(j)
-					if !above(x, y) {
+					if m.Horizon != nil && y >= m.Horizon[x] {
 						continue
 					}
 					dst.SetGray16(x, y, color.Gray16{Y: uint16(sum / width)})
@@ -316,25 +376,7 @@ func (m *SkyMask) Detect(ctx context.Context, src image.Image) error {
 			m.Raster = dst
 		}
 	}
-	m.Coverage = float64(count) / float64(w*h)
-	if m.Warning == "" {
-		switch {
-		case m.Coverage < .03:
-			m.Warning = "Small sky area"
-		case m.Coverage > .6:
-			m.Warning = "Large sky area"
-		}
-	}
-	if horizon == nil && m.Mode == HorizonAuto {
-		if m.Warning != "" {
-			m.Warning += ". "
-		}
-		if rejected {
-			m.Warning += "Foliage boundary ignored"
-		} else {
-			m.Warning += "No clear horizon"
-		}
-	}
+
 	return ctx.Err()
 }
 
@@ -381,39 +423,99 @@ func canopyBoundary(line []int, h int, sample image.Rectangle, at func(int, int)
 }
 
 // Track a narrow dark ridge, penalizing steep jumps and rejecting long gaps.
+func medianFive(a, b, c, d, e float64) float64 {
+	if a > b {
+		a, b = b, a
+	}
+	if c > d {
+		c, d = d, c
+	}
+	// Discard the smallest and largest of the two ordered pairs.
+	lo, hi := a, b
+	if c > lo {
+		lo = c
+	}
+	if d < hi {
+		hi = d
+	}
+	if lo > hi {
+		lo, hi = hi, lo
+	}
+	if e < lo {
+		return lo
+	}
+	if e > hi {
+		return hi
+	}
+	return e
+}
+
 func skyHorizon(ctx context.Context, p []float32, w, rows int) []int {
 	if rows < 9 || w < 5 {
 		return nil
 	}
 	score, next := make([]float64, rows), make([]float64, rows)
+	for i := range 3 {
+		score[i], score[rows-1-i] = math.Inf(-1), math.Inf(-1)
+	}
+	copy(next, score)
 	prev := make([]int8, w*rows)
-	weak := make([]bool, w*rows)
+	// Rotate five gradient columns, clamping the first and last two.
+	var cols [5][]float64
+	for i := range cols {
+		cols[i] = make([]float64, rows)
+	}
 	best := 3
-	for x := 0; x < w; x++ {
+	for x := -4; x < w; x++ {
 		if ctx.Err() != nil {
 			return nil
 		}
-		best = 3
+		col := cols[0]
+		copy(cols[:], cols[1:])
+		cols[4] = col
+		start := min(w-1, max(0, x+2)) * rows
+		light := p[start : start+rows]
 		for y := 3; y < rows-3; y++ {
-			i := y*w + x
-			var v [5]float64
-			for j := range v {
-				k := y*w + min(w-1, max(0, x+j-2))
-				for d := 1; d <= 3; d++ {
-					v[j] += float64(p[k-d*w]+p[k+d*w]-2*p[k]) / 3
-				}
+			mid := 2 * light[y]
+			col[y] = float64(light[y-1]+light[y+1]-mid)/3 +
+				float64(light[y-2]+light[y+2]-mid)/3 +
+				float64(light[y-3]+light[y+3]-mid)/3
+		}
+		if x < 0 {
+			continue
+		}
+		best = 3
+		back := prev[x*rows : (x+1)*rows]
+		for y := 3; y < rows-3; y++ {
+			strength := medianFive(cols[0][y], cols[1][y], cols[2][y], cols[3][y], cols[4][y])
+			// The unused three rows at either end stay at -Inf. Keep the
+			// center on ties, then prefer the lowest predecessor as before.
+			value := score[y]
+			var offset int8
+			if v := score[y-3] - 6; v > value {
+				value, offset = v, -3
 			}
-			strength := median(v[:])
-			weak[i] = strength < 3
-			next[y] = score[y]
-			for z := max(3, y-3); z <= min(rows-4, y+3); z++ {
-				a := score[z] - 2*math.Abs(float64(z-y))
-				if a > next[y] {
-					next[y] = a
-					prev[i] = int8(z - y)
-				}
+			if v := score[y-2] - 4; v > value {
+				value, offset = v, -2
 			}
-			next[y] += strength
+			if v := score[y-1] - 2; v > value {
+				value, offset = v, -1
+			}
+			if v := score[y+1] - 2; v > value {
+				value, offset = v, 1
+			}
+			if v := score[y+2] - 4; v > value {
+				value, offset = v, 2
+			}
+			if v := score[y+3] - 6; v > value {
+				value, offset = v, 3
+			}
+			// Encode weak edges separately from the offsets -3 through 3.
+			if strength < 3 {
+				offset += 8
+			}
+			back[y] = offset
+			next[y] = value + strength
 			if next[y] > next[best] {
 				best = y
 			}
@@ -427,8 +529,9 @@ func skyHorizon(ctx context.Context, p []float32, w, rows int) []int {
 	gap := 0
 	for x := w - 1; x >= 0; x-- {
 		line[x] = best
-		i := best*w + x
-		if weak[i] {
+		offset := prev[x*rows+best]
+		if offset > 3 {
+			offset -= 8
 			gap++
 			if gap*10 > w {
 				return nil
@@ -436,7 +539,7 @@ func skyHorizon(ctx context.Context, p []float32, w, rows int) []int {
 		} else {
 			gap = 0
 		}
-		best += int(prev[i])
+		best += int(offset)
 	}
 	return line
 }
