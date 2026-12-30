@@ -2,6 +2,8 @@
 
 GoRAW Studio helps you develop RAW photographs and restore scans. Open a Panasonic DMC-LX10 or DMC-LX15 RW2 file, a Kodak Photo CD image, or an sRGB JPEG or PNG.
 
+![RAW Studio](img/RAW%20Studio.png)
+
 Crop and straighten the image, then use Auto Restore for a starting point or adjust white balance, tone and color manually. You can mask the sky for separate adjustments, reduce noise and sharpen fine details. Preview each change before applying it and revisit earlier edits in the history panel. Save your edits alongside the original to resume later, or export the finished image as an sRGB JPEG or 16-bit PNG.
 
 ### Single-image editor
