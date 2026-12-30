@@ -28,5 +28,3 @@ require (
 	golang.org/x/tools v0.48.0 // indirect
 	gonum.org/v1/gonum v0.17.0 // indirect
 )
-
-replace github.com/archeopternix/go-photofilters => ../go-photofilters
