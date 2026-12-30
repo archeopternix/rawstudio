@@ -240,7 +240,7 @@ func (s *shell) actions() yui.Component {
 			}
 			return label
 		}, yui.Observe(s.filename), yui.Observe(s.dirty)).MiddleEllipsis().Helper())}
-	for i, group := range [][]string{{"Open", "Reload"}, {"Undo", "Redo"}, {"Image", "Sky"}, {"Fit", "1:1", "Split", "Side by side", "Show original image", "Bypass"}, {"Crop", "Rotate"}, {"Settings"}} {
+	for i, group := range [][]string{{"Open", "Reload"}, {"Undo", "Redo"}, {"Image", "Sky"}, {"Fit", "1:1", "Split", "Side by side", "Show original image", "Bypass"}} {
 		if i > 0 {
 			items = append(items, yui.Box(yui.BoxStyle{Width: 1, Height: 24, Border: true}))
 		}
@@ -279,16 +279,6 @@ func (s *shell) actions() yui.Component {
 				b.EnabledWhen(s.loaded).Selected(s.showSource).OnClick(func() { s.showSource.Set(!s.showSource.Get()); s.bypass = false; s.publish() })
 			case "Bypass":
 				b.EnabledWhen(s.loaded).OnClick(func() { s.setBypass(!s.bypass) })
-			case "Crop", "Rotate":
-				b.OnClick(func() {
-					if name == "Rotate" {
-						s.filter.Set("Rotation")
-					} else {
-						s.filter.Set("Crop")
-					}
-				})
-			default:
-				b.Disabled(true)
 			}
 			items = append(items, yui.Box(yui.BoxStyle{Width: theme.Action, Height: theme.Action, Align: yui.Stretch}, yui.Tooltip(b, name, yui.TooltipOptions{})))
 			if name == "Reload" {

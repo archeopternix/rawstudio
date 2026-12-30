@@ -23,9 +23,8 @@ func (Panel) Panel(e api.Editor) yui.Component {
 		a.Enabled = snapshot.Amount != 0
 		e.Change(final)
 	}
-	var items []yui.Component
-	items = controls.Fields(e, params[:2]...)
+	items := controls.Correction(e, params[0], 100)
 	items = append(items, controls.Percent("Creative vignette", &c.Amount, -100, 0, change))
-	items = append(items, controls.Fields(e, params[3])...)
+	items = append(items, controls.Fields(e, params[2])...)
 	return controls.WithReset(e, params, items)
 }

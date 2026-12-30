@@ -12,7 +12,7 @@ Run `.\rawstudio.exe` with an optional image path. Use Ctrl+O or drop a file to 
 
 **Side by side** and **Split** compare the last applied image (**BEFORE**) with the active adjustment (**ENHANCED**). Use **Show original image** to switch the reference to the source. Split keeps applied geometry aligned. Outside a filter the reference defaults to the original. Hold backslash for the original alone. Drag the divider or double-click to center it. Scroll to zoom, drag to pan, use Ctrl+0 to fit or Ctrl+1 for a native-resolution inspection.
 
-The desktop sidebar contains Crop, Rotation, White Balance, Tone, Tone Curve, Color and Sharpen.
+The desktop sidebar contains Crop, Rotation, Sky, White Balance, Tone, Tone Curve, Color, Clarity, HSL, Noise Reduction, Restoration, Effects and Sharpen.
 
 Adjustments use a cached image sized to the canvas. Slider values update during a drag and the preview recalculates on release. The status bar shows each calculation. After 150 ms a spinner appears and input pauses until the calculation finishes. Choose **Apply** to commit the current filter and start the next edit. **Reset** clears the current adjustment. Switching panels or entering Export discards uncommitted changes.
 

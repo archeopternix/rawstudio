@@ -198,10 +198,14 @@ func (s *shell) skyPanel() yui.Component {
 		info = "Click the horizon in the preview."
 	}
 	feather := func(v float32) { s.sky.Feather = int(v); recalc(true) }
+	sample := yui.Button("Select sky sample").Primary()
+	if ready {
+		sample.Secondary()
+	}
 	threshold := yui.NewValue(float32(s.sky.Threshold))
 	change := func(v float32) { s.sky.Threshold = float64(v); recalc(false) }
 	return yui.Box(yui.BoxStyle{Gap: 12, Align: yui.Stretch},
-		yui.Button("Select sky sample").Secondary().Disabled(s.placingHorizon).OnClick(func() {
+		sample.Disabled(s.placingHorizon).OnClick(func() {
 			s.invalidate()
 			s.leaveInspection()
 			s.selecting = true

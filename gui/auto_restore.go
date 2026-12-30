@@ -95,7 +95,7 @@ func restoreFrame(ctx context.Context, f frameState, area image.Point, noise fil
 		a      studio.Adjustment
 	}{
 		{"White Balance", p.WhiteBalance.Blend > 0 && p.WhiteBalance.Gains != one, studio.Adjustment{Type: "white_balance", WhiteBalance: &p.WhiteBalance}},
-		{"Film Fade", p.FilmFade.Blend > 0 && (p.FilmFade.Black != [3]float64{} || p.FilmFade.White != one), studio.Adjustment{Type: "film_fade", FilmFade: &p.FilmFade}},
+		{"Fade correction", p.FilmFade.Blend > 0 && (p.FilmFade.Black != [3]float64{} || p.FilmFade.White != one), studio.Adjustment{Type: "film_fade", FilmFade: &p.FilmFade}},
 		{"Color Cast", p.ColorCast.Blend > 0 && (p.ColorCast.Offsets != [3]float64{} || p.ColorCast.Gains != one), studio.Adjustment{Type: "color_cast", ColorCast: &p.ColorCast}},
 		{"Residual LAB", true, studio.Adjustment{Type: "residual_lab"}},
 		{"Chroma Denoise", true, restoration.Denoise(noise)},

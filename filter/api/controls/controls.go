@@ -2,9 +2,12 @@ package controls
 
 import (
 	"fmt"
+	"math"
+
 	yui "github.com/archeopternix/goyui"
 	"github.com/archeopternix/rawstudio/filter/api"
-	"math"
+	"github.com/gogpu/ui/core/button"
+	"github.com/gogpu/ui/widget"
 )
 
 func Fields(e api.Editor, params ...api.Parameter) []yui.Component {
@@ -36,13 +39,45 @@ func Fields(e api.Editor, params ...api.Parameter) []yui.Component {
 	}
 	return items
 }
+
+// Correction keeps the suggested strength visible while the correction is off.
+func Correction(e api.Editor, p api.Parameter, initial float32) []yui.Component {
+	a := e.Step(p.Default.Type)
+	enabled := yui.NewValue(a.Enabled)
+	strength := yui.NewValue(float32(a.Amount * 100))
+	if a.Amount == 0 {
+		strength.Set(initial)
+	}
+	toggle := yui.CheckboxWith(p.Label, enabled, yui.CheckboxOptions{OnChange: func(on bool) {
+		if on && strength.Get() == 0 {
+			strength.Set(initial)
+		}
+		a.Enabled, a.Amount = on, float64(strength.Get())/100
+		e.Change(true)
+	}})
+	slider := GradientSlider("Strength", "%d%%", strength, 0, float32(p.Max*100), 1, initial, 0x444444, 0xffffff, func(final bool) {
+		a.Amount = float64(strength.Get()) / 100
+		a.Enabled = a.Amount > 0
+		enabled.Set(a.Enabled)
+		e.Change(final)
+	})
+	return []yui.Component{toggle, slider}
+}
+
 func Panel(e api.Editor, l api.Logic) yui.Component {
 	params := l.Parameters()
 	return WithReset(e, params, Fields(e, params...))
 }
 
+// The native default painter keeps Reset grey in every interaction state.
+func Reset(click func()) yui.Component {
+	return yui.NativeWithAppearance(func(yui.AppearanceContext) widget.Widget {
+		return button.New(button.TextOpt("Reset"), button.SizeOpt(button.Small), button.PainterOpt(button.DefaultPainter{}), button.OnClick(click))
+	})
+}
+
 func WithReset(e api.Editor, params []api.Parameter, items []yui.Component) yui.Component {
-	items = append(items, yui.Button("Reset").Secondary().Small().OnClick(func() {
+	items = append(items, Reset(func() {
 		for _, p := range params {
 			*e.Step(p.Default.Type) = p.Default
 		}

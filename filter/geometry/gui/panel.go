@@ -20,7 +20,7 @@ func (CropPanel) Panel(e api.Editor) yui.Component {
 		yui.Button("Detect black borders").OnClick(e.Detect),
 		yui.Text("Drag corners to keep proportions.").Helper(),
 		yui.Text("Drag outside the frame to pan.").Helper(),
-		yui.Button("Reset").Secondary().OnClick(func() { *e.Crop = image.Rectangle{}; e.Change(true) }))
+		controls.Reset(func() { *e.Crop = image.Rectangle{}; e.Change(true) }))
 }
 
 func (p RotationPanel) Panel(e api.Editor) yui.Component {
@@ -82,7 +82,7 @@ func (p RotationPanel) Panel(e api.Editor) yui.Component {
 				absolute(x)
 			})),
 			yui.Button("+").Small().OnClick(func() { absolute(a.Amount + .01) })),
-		yui.SliderWithOptions("Fine rotation (±5°)", -5, 5, .01, fine, yui.SliderOptions{Wheel: true, Reset: &zero, OnChange: func(v float32) { adjust(v, false) }, OnEnd: func(v float32) { adjust(v, true) }, OnCancel: func(v float32) { adjust(v, true) }}),
+		yui.SliderWithOptions("Fine rotation (±10°)", -10, 10, .01, fine, yui.SliderOptions{Wheel: true, Reset: &zero, OnChange: func(v float32) { adjust(v, false) }, OnEnd: func(v float32) { adjust(v, true) }, OnCancel: func(v float32) { adjust(v, true) }}),
 		yui.CheckboxWith("Autoscale", auto, yui.CheckboxOptions{OnChange: func(v bool) {
 			a.Autoscale = &v
 			if v && a.Amount == 0 {
@@ -92,7 +92,7 @@ func (p RotationPanel) Panel(e api.Editor) yui.Component {
 		}}))
 	params := logic.RotationFilter{}.Parameters()
 	items = append(items, controls.Fields(e, params[2], params[3])...)
-	items = append(items, yui.Button("Reset").OnClick(func() {
+	items = append(items, controls.Reset(func() {
 		for _, p := range params {
 			*e.Step(p.Default.Type) = p.Default
 		}

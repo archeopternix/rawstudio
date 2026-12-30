@@ -11,7 +11,7 @@ type Filter struct{}
 
 func (Filter) Parameters() []api.Parameter {
 	return []api.Parameter{
-		{Default: api.Adjustment{Type: "exposure", Enabled: true, Amount: 0}, Label: "Exposure (EV)", Min: -1, Max: 1},
+		{Default: api.Adjustment{Type: "exposure", Enabled: true, Amount: 0}, Label: "Exposure (EV)", Min: -5, Max: 5},
 	}
 }
 func (Filter) Build(a api.Adjustment, frame image.Rectangle) (filters.Filter, error) {

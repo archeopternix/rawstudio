@@ -34,9 +34,10 @@ func BenchmarkVignette(b *testing.B) {
 	src.SetNRGBA64(half+2, half, color.NRGBA64{65535, 65535, 65535, 65535})
 	base := Base{Image: src, Size: bounds.Size()}
 	for _, tc := range []struct {
-		name   string
-		amount int
-	}{{"correct", 0}, {"lighter_edges", 90}, {"darker_edges", -90}, {"bright_sky", 100}} {
+		name     string
+		amount   int
+		strength float64
+	}{{"correct", 0, 0}, {"half", 0, .5}, {"double", 0, 2}, {"lighter_edges", 90, 0}, {"darker_edges", -90, 0}, {"bright_sky", 100, 0}} {
 		b.Run(tc.name, func(b *testing.B) {
 			if tc.name == "bright_sky" {
 				for y := 0; y <= half; y++ {
@@ -45,7 +46,7 @@ func BenchmarkVignette(b *testing.B) {
 					}
 				}
 			}
-			step := Adjustment{Type: "vignette", Enabled: true}
+			step := Adjustment{Type: "vignette", Enabled: true, Amount: tc.strength}
 			if tc.amount != 0 {
 				step.Type = "creative_vignette"
 				step.Vignette = &filters.CreativeVignette{Amount: tc.amount}
@@ -70,10 +71,10 @@ func BenchmarkVignette(b *testing.B) {
 				if c.R >= highlight.R || c.B <= highlight.B || read(half+2, half) != src.RGBA64At(half+2, half) {
 					b.Fatal("muted highlight lost color or white shifted")
 				}
-				if center != start || corner <= end || math.Abs(center-corner) > .005 {
+				if center != start || corner <= end || tc.strength == 0 && math.Abs(center-corner) > .005 {
 					b.Fatalf("uneven correction %f -> %f", center, corner)
 				}
-			} else if tc.amount > 0 && !(center < start && corner > end) || tc.amount < 0 && !(center > start && corner < end) {
+			} else if center != start || tc.amount > 0 && corner <= end || tc.amount < 0 && corner >= end {
 				b.Fatalf("wrong direction %f -> %f", center, corner)
 			}
 			var worst float64
@@ -83,11 +84,22 @@ func BenchmarkVignette(b *testing.B) {
 				if math.Abs(srgb.Linear(c.R)-.25*blue) > .0001 || math.Abs(srgb.Linear(c.G)-.5*blue) > .0001 {
 					b.Fatal("color shifted")
 				}
-				worst = max(worst, math.Abs(blue-(center+(corner-center)*float64(i)/half)))
+				r := float64(i) / half
+				expected := start
+				if tc.amount != 0 {
+					input := srgb.Linear(src.NRGBA64At(half-i, half-i).B)
+					expected = min(1, input*math.Exp2(2*float64(tc.amount)/100*r*r))
+				} else if tc.strength != 0 {
+					expected = start - (1-tc.strength)*.3*r*r
+					if expected > .8 {
+						expected = .8 + .2*(expected-.8)/(expected-.6)
+					}
+				}
+				worst = max(worst, math.Abs(blue-expected))
 			}
 			b.ReportMetric(worst, "max-deviation")
 			if worst > .005 {
-				b.Fatal("nonlinear output", worst)
+				b.Fatal("unexpected radial profile", worst)
 			}
 		})
 	}

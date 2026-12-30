@@ -74,10 +74,6 @@ func (s Settings) Validate() error {
 		}
 		seen[step.Type] = true
 		op, ok := filter.Lookup(step.Type)
-		// Replay exposure steps recorded before the editor was limited to ±1 EV.
-		if step.Type == "exposure" {
-			op.Min, op.Max = -5, 5
-		}
 		if ok && op.Valid(step) {
 			continue
 		}

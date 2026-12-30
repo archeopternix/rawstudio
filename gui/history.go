@@ -84,6 +84,9 @@ func describeEdit(edit studio.Settings) string {
 			c := a.Sharpen.Config()
 			label = fmt.Sprintf("%s %.0f%%, %.2f px", mode, c.Amount*100, c.Radius)
 		}
+		if a.Type == "film_fade" && a.FilmFade == nil {
+			label = "Fade correction"
+		}
 		if a.Amount != 0 {
 			label += fmt.Sprintf(" %+.2f", a.Amount)
 		}

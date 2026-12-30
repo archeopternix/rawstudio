@@ -1,11 +1,15 @@
-# Auto Restore
+# Restoration
+
+**Fade correction** restores compressed color channels in faded scans. It starts off with a suggested strength of 40% (range 0–100%). The automatic estimate can skip images without reliable evidence of fading.
+
+## Auto Restore
 
 For a faded scan, crop any black borders first. Apply the crop, choose **Auto**
 and step back through history to compare the corrections. Export replays the
 recorded settings without estimating a new plan.
 
 The [desktop](../../gui/auto_restore.go) estimates a global plan with
-`go-photofilters.Restoration`. It applies white balance, film fade and color
+`go-photofilters.Restoration`. It applies white balance, fade and color
 cast corrections before the first two optional steps below. Levels, exposure,
 gamma, contrast, shadows and highlights precede local contrast. Saturation,
 vibrance and clarity follow it. Inactive adjustments are skipped.
